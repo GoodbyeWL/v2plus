@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.v2plus.app.AppConfig
+import com.v2plus.app.util.MessageUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,19 +42,26 @@ object AutoReconnectManager {
     @Volatile private var expectedShutdown = false
     private var generation = 0
 
+    private fun isUserStopped(): Boolean =
+        userStopped || MmkvManager.isAutoReconnectUserStopped()
+
     fun isEnabled(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_RECONNECT, true)
 
     fun markExpectedShutdown() {
         expectedShutdown = true
+        MmkvManager.setAutoReconnectExpectedShutdown(true)
     }
 
-    fun isExpectedShutdown(): Boolean = expectedShutdown
+    fun isExpectedShutdown(): Boolean =
+        expectedShutdown || MmkvManager.isAutoReconnectExpectedShutdown()
 
     // ── lifecycle hooks ──────────────────────────────────────────────
 
     fun onServiceStarted(ctx: Context) {
         expectedShutdown = false
+        MmkvManager.setAutoReconnectExpectedShutdown(false)
+        MmkvManager.setAutoReconnectUserStopped(false)
         if (!isEnabled()) return
         context = ctx.applicationContext
         active = true
@@ -69,9 +77,11 @@ object AutoReconnectManager {
     fun onUserStop() {
         generation++
         userStopped = true
+        MmkvManager.setAutoReconnectUserStopped(true)
         active = false
         failoverInProgress = false
         expectedShutdown = true
+        MmkvManager.setAutoReconnectExpectedShutdown(true)
         handler.removeCallbacksAndMessages(null)
     }
 
@@ -79,13 +89,13 @@ object AutoReconnectManager {
      * Core loop terminated unexpectedly (not user-initiated).
      */
     fun onUnexpectedStop() {
-        if (!active || userStopped || failoverInProgress) return
+        if (!active || isUserStopped() || failoverInProgress) return
         if (!isEnabled()) return
         stopHealthCheck()
         Log.w(AppConfig.TAG, "AutoReconnect: core stopped unexpectedly")
         val gen = generation
         handler.postDelayed({
-            if (userStopped || gen != generation) return@postDelayed
+            if (isUserStopped() || gen != generation) return@postDelayed
             doReconnectOrFailover()
         }, RETRY_DELAY_MS)
     }
@@ -105,7 +115,7 @@ object AutoReconnectManager {
 
     private val healthCheckRunnable = object : Runnable {
         override fun run() {
-            if (!active || userStopped || failoverInProgress) return
+            if (!active || isUserStopped() || failoverInProgress) return
             CoroutineScope(Dispatchers.IO).launch {
                 runHealthProbe()
             }
@@ -152,7 +162,7 @@ object AutoReconnectManager {
 
     private fun doReconnectOrFailover() {
         val ctx = context ?: return
-        if (userStopped || !active) return
+        if (isUserStopped() || !active) return
         if (failoverInProgress) return
         val gen = generation
 
@@ -163,11 +173,11 @@ object AutoReconnectManager {
             V2RayServiceManager.stopVService(ctx, isUserAction = false)
 
             handler.postDelayed({
-                if (userStopped || gen != generation) return@postDelayed
+                if (isUserStopped() || gen != generation) return@postDelayed
                 V2RayServiceManager.startVService(ctx)
 
                 handler.postDelayed({
-                    if (userStopped || gen != generation) return@postDelayed
+                    if (isUserStopped() || gen != generation) return@postDelayed
                     if (V2RayServiceManager.isRunning()) {
                         // Verify it actually works
                         CoroutineScope(Dispatchers.IO).launch {
@@ -180,7 +190,7 @@ object AutoReconnectManager {
                             } else {
                                 Log.w(AppConfig.TAG, "AutoReconnect: retry started but probe failed")
                                 withContext(Dispatchers.Main) {
-                                    if (userStopped || gen != generation) return@withContext
+                                    if (isUserStopped() || gen != generation) return@withContext
                                     doReconnectOrFailover()
                                 }
                             }
@@ -202,7 +212,7 @@ object AutoReconnectManager {
         val gen = generation
 
         CoroutineScope(Dispatchers.IO).launch {
-            if (userStopped || gen != generation) return@launch
+            if (isUserStopped() || gen != generation) return@launch
             val originalGuid = lastKnownGuid ?: return@launch
             val originalConfig = MmkvManager.decodeServerConfig(originalGuid)
             val subId = originalConfig?.subscriptionId ?: ""
@@ -243,7 +253,7 @@ object AutoReconnectManager {
             Thread.sleep(RETRY_DELAY_MS)
 
             for (guid in candidates) {
-                if (userStopped || gen != generation) return@launch
+                if (isUserStopped() || gen != generation) return@launch
 
                 val config = MmkvManager.decodeServerConfig(guid) ?: continue
                 Log.i(AppConfig.TAG, "AutoReconnect: failover trying '${config.remarks}'")
@@ -264,7 +274,11 @@ object AutoReconnectManager {
                     retryCount = 0
                     consecutiveFails = 0
                     failoverInProgress = false
-                    withContext(Dispatchers.Main) { startHealthCheck() }
+                    withContext(Dispatchers.Main) {
+                        MessageUtil.sendMsg2UI(ctx, AppConfig.MSG_FAILOVER_SUCCESS, config.remarks)
+                        MessageUtil.sendMsg2UI(ctx, AppConfig.MSG_RELOAD_SERVER_LIST, "")
+                        startHealthCheck()
+                    }
                     return@launch
                 } else {
                     Log.w(AppConfig.TAG, "AutoReconnect: '${config.remarks}' started but probe failed, next...")

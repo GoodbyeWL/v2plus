@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class SubSettingActivity : BaseActivity() {
+class SubSettingActivity : HelperBaseActivity() {
     private val binding by lazy { ActivitySubSettingBinding.inflate(layoutInflater) }
     private val ownerActivity: SubSettingActivity
         get() = this
@@ -77,6 +77,37 @@ class SubSettingActivity : BaseActivity() {
     override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
         R.id.add_config -> {
             startActivity(Intent(this, SubEditActivity::class.java))
+            true
+        }
+
+        R.id.import_sub_qrcode -> {
+            launchQRCodeScanner { scanResult ->
+                if (scanResult.isNullOrBlank()) return@launchQRCodeScanner
+                showLoading()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val importResult = AngConfigManager.importBatchConfig(
+                        this@SubSettingActivity,
+                        scanResult,
+                        "",
+                        true,
+                    )
+                    launch(Dispatchers.Main) {
+                        hideLoading()
+                        val message = AngConfigManager.describeImportResult(this@SubSettingActivity, importResult)
+                        when {
+                            message != null -> {
+                                toast(message)
+                                refreshData()
+                            }
+                            importResult.loadedProfileCount > 0 || importResult.subscriptionCount > 0 -> {
+                                toast(R.string.import_subscription_success)
+                                refreshData()
+                            }
+                            else -> toast(R.string.failed_to_add_subscription)
+                        }
+                    }
+                }
+            }
             true
         }
 

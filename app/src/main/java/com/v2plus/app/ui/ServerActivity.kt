@@ -518,7 +518,9 @@ class ServerActivity : BaseActivity() {
         if (config.subscriptionId.isEmpty() && !subscriptionId.isNullOrEmpty()) {
             config.subscriptionId = subscriptionId.orEmpty()
         }
-        //Log.i(AppConfig.TAG, JsonUtil.toJsonPretty(config) ?: "")
+        if (editGuid.isBlank() && config.subscriptionId.isNotEmpty()) {
+            config.userAdded = true
+        }
         MmkvManager.encodeServerConfig(editGuid, config)
         MessageUtil.sendMsg2UI(this, AppConfig.MSG_RELOAD_SERVER_LIST, "")
         toastSuccess(R.string.toast_success)

@@ -27,6 +27,10 @@ import com.v2plus.app.handler.AngConfigManager
 import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsManager
 import com.v2plus.app.handler.SpeedtestManager
+import com.v2plus.app.handler.V2RayNativeManager
+import com.v2plus.app.handler.V2RayServiceManager
+import com.v2plus.app.enums.EConfigType
+import com.v2plus.app.handler.V2rayConfigManager
 import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +71,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * the UI stays disconnected — same as v2rayNG [startListenBroadcast].
      */
     fun queryRunningState() {
-        isRunning.value = false
+        isRunning.value = V2RayServiceManager.isRunning()
         MessageUtil.sendMsg2Service(getApplication(), AppConfig.MSG_REGISTER_CLIENT, "")
     }
 
@@ -269,6 +273,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun testCurrentServerRealPing() {
         MessageUtil.sendMsg2Service(getApplication(), AppConfig.MSG_MEASURE_DELAY, "")
+    }
+
+    /**
+     * Runs an outbound delay test through Xray without starting VPN (same path as batch real ping).
+     */
+    fun testSelectedServerRealPingOffline() {
+        val guid = MmkvManager.getSelectServer() ?: return
+        val profile = MmkvManager.decodeServerConfig(guid)
+        viewModelScope.launch(Dispatchers.IO) {
+            V2RayNativeManager.ensureCoreEnv(getApplication())
+            val configResult = V2rayConfigManager.getV2rayConfig4Speedtest(getApplication(), guid)
+            if (!configResult.status) {
+                withContext(Dispatchers.Main) {
+                    updateTestResultAction.value =
+                        getApplication<AngApplication>().getString(
+                            R.string.connection_test_error,
+                            getApplication<AngApplication>().getString(R.string.connection_test_config_invalid),
+                        )
+                }
+                return@launch
+            }
+            val app = getApplication<AngApplication>()
+            var (time, error) = V2RayNativeManager.measureOutboundDelayDetailed(
+                app,
+                configResult.content,
+                SettingsManager.getDelayTestUrl(),
+            )
+            if (time < 0) {
+                val fallback = V2RayNativeManager.measureOutboundDelayDetailed(
+                    app,
+                    configResult.content,
+                    SettingsManager.getDelayTestUrl(true),
+                )
+                time = fallback.first
+                if (error.isNullOrBlank()) {
+                    error = fallback.second
+                }
+            }
+            val policyGroupHint =
+                if (profile?.configType == EConfigType.POLICYGROUP) {
+                    "\n" + app.getString(R.string.connection_test_offline_policy_group_hint)
+                } else {
+                    ""
+                }
+            withContext(Dispatchers.Main) {
+                updateTestResultAction.value = if (time >= 0) {
+                    app.getString(R.string.connection_test_available, time) +
+                        "\n" + app.getString(R.string.connection_test_offline_hint) +
+                        policyGroupHint
+                } else {
+                    val reason = error?.takeIf { it.isNotBlank() }
+                        ?: app.getString(R.string.connection_test_fail)
+                    app.getString(R.string.connection_test_error, reason)
+                }
+            }
+        }
     }
 
     /**
@@ -547,7 +607,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 AppConfig.MSG_STATE_START_FAILURE -> {
-                    getApplication<AngApplication>().toastError(R.string.toast_services_failure)
+                    val app = getApplication<AngApplication>()
+                    val detail = intent.getStringExtra("content").orEmpty().trim()
+                    if (detail.isEmpty()) {
+                        app.toastError(R.string.toast_services_failure)
+                    } else {
+                        app.toastError(app.getString(R.string.toast_services_failure_detail, detail))
+                    }
                     isRunning.value = false
                 }
 
@@ -609,6 +675,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     fullReloadServerList()
                 }
 
+                AppConfig.MSG_FAILOVER_SUCCESS -> {
+                    val name = intent.getStringExtra("content").orEmpty().trim()
+                    val app = getApplication<AngApplication>()
+                    app.toastSuccess(
+                        if (name.isEmpty()) {
+                            app.getString(R.string.toast_auto_reconnect_switched)
+                        } else {
+                            app.getString(R.string.toast_auto_reconnect_switched_to, name)
+                        },
+                    )
+                    fullReloadServerList()
+                    isRunning.value = true
+                }
+
+                AppConfig.MSG_CORE_HANDOVER_FAILED -> {
+                    getApplication<AngApplication>().toastError(R.string.toast_core_reload_failed)
+                }
 
             }
         }

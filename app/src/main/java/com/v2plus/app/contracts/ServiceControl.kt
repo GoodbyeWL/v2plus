@@ -1,6 +1,7 @@
 package com.v2plus.app.contracts
 
 import android.app.Service
+import android.net.Network
 
 interface ServiceControl {
     /**
@@ -25,4 +26,11 @@ interface ServiceControl {
      * @return True if the socket is protected, false otherwise.
      */
     fun vpnProtect(socket: Int): Boolean
+
+    /**
+     * Binds the VPN tunnel to the current physical upstream (API 22+ on [android.net.VpnService]).
+     */
+    fun applyUpstreamNetworks(networks: Array<Network>?) {
+        // Proxy-only mode: no TUN fd to update.
+    }
 }

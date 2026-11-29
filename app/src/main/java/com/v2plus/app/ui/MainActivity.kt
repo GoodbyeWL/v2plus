@@ -278,13 +278,18 @@ class MainActivity : HelperBaseActivity() {
             setTestState(getString(R.string.connection_test_testing))
             mainViewModel.testCurrentServerRealPing()
         } else {
-            // service not running: keep existing no-op (could show a message if desired)
+            if (!MmkvManager.ensureValidSelectedServer()) {
+                toast(R.string.title_select_server_after_subscription)
+                return
+            }
+            setTestState(getString(R.string.connection_test_testing))
+            mainViewModel.testSelectedServerRealPingOffline()
         }
     }
 
     private fun startV2Ray() {
-        if (MmkvManager.getSelectServer().isNullOrEmpty()) {
-            toast(R.string.title_file_chooser)
+        if (!MmkvManager.ensureValidSelectedServer()) {
+            toast(R.string.title_select_server_after_subscription)
             return
         }
         V2RayServiceManager.startVService(this)
@@ -296,7 +301,7 @@ class MainActivity : HelperBaseActivity() {
         }
         lifecycleScope.launch {
             val deadline = System.currentTimeMillis() + 4000L
-            while (V2RayServiceManager.isRunning() && System.currentTimeMillis() < deadline) {
+            while (mainViewModel.isRunning.value == true && System.currentTimeMillis() < deadline) {
                 delay(50)
             }
             delay(200)
@@ -589,16 +594,16 @@ class MainActivity : HelperBaseActivity() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val (count, countSub) = AngConfigManager.importBatchConfig(this@MainActivity, server, mainViewModel.subscriptionId, true)
+                val importResult = AngConfigManager.importBatchConfig(this@MainActivity, server, mainViewModel.subscriptionId, true)
                 delay(500L)
                 withContext(Dispatchers.Main) {
+                    val message = AngConfigManager.describeImportResult(this@MainActivity, importResult)
                     when {
-                        count > 0 -> {
-                            toast(getString(R.string.title_import_config_count, count))
+                        message != null -> {
+                            toast(message)
                             mainViewModel.reloadServerList()
+                            if (importResult.subscriptionCount > 0) setupGroupTab()
                         }
-
-                        countSub > 0 -> setupGroupTab()
                         else -> toastError(R.string.toast_failure)
                     }
                     hideLoading()

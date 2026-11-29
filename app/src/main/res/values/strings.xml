@@ -21,6 +21,10 @@
     <string name="toast_services_stop">Stop Services</string>
     <string name="toast_services_success">Start Services Success</string>
     <string name="toast_services_failure">Start Services Failure</string>
+    <string name="toast_services_failure_detail">Start failed: %1$s</string>
+    <string name="toast_core_reload_failed">Could not reload the core after network change. Reconnecting…</string>
+    <string name="toast_auto_reconnect_switched">Switched to another server (auto-reconnect)</string>
+    <string name="toast_auto_reconnect_switched_to">Auto-reconnect: now using %1$s</string>
 
     <!--ServerActivity-->
     <string name="title_server">Config</string>
@@ -30,6 +34,7 @@
     <string name="menu_item_edit_short">Edit</string>
     <string name="menu_item_del_config">Delete config</string>
     <string name="menu_item_import_config_qrcode">Import from QRcode</string>
+    <string name="menu_item_import_sub_qrcode">Import subscription from QR</string>
     <string name="menu_item_import_config_clipboard">Import from Clipboard</string>
     <string name="menu_item_import_config_local">Import from locally</string>
     <string name="menu_item_import_config_policy_group">Add [Policy group]</string>
@@ -380,6 +385,8 @@
 
     <!-- Auto-Reconnect -->
     <string name="title_pref_auto_reconnect">Auto-reconnect</string>
+    <string name="title_pref_core_reload_on_handover">Reload core on network handover</string>
+    <string name="summary_pref_core_reload_on_handover">Rebuild Xray when switching Wi‑Fi or mobile data while VPN is connected (fixes stale routes).</string>
     <string name="summary_pref_auto_reconnect">Retry the current server and then try other servers if connection drops</string>
     <string name="title_service_restart">Service restart</string>
     <string name="title_del_all_config">Delete config</string>
@@ -452,6 +459,23 @@
     <string name="connection_test_testing_count">Testing %d configs…</string>
     <string name="connection_test_available">Success: Connection took %dms</string>
     <string name="connection_test_error">Fail to detect internet connection: %s</string>
+    <string name="connection_test_err_interrupted">The test was interrupted or cancelled</string>
+    <string name="connection_test_err_timeout">The probe URL did not respond in time</string>
+    <string name="connection_test_err_core_not_running">VPN core is not running</string>
+    <string name="connection_test_err_refused">Connection refused by the probe server</string>
+    <string name="connection_test_err_reset">Connection was reset</string>
+    <string name="connection_test_err_remote">%s</string>
+    <string name="connection_test_err_generic">Test failed (%s)</string>
+    <string name="start_failure_no_server">No server selected</string>
+    <string name="start_failure_decode_config">Could not read the selected server</string>
+    <string name="start_failure_build_config">Could not build the Xray configuration</string>
+    <string name="start_failure_core_loop">Core error: %s</string>
+    <string name="start_failure_core_timeout">Xray core did not start in time</string>
+    <string name="title_select_server_after_subscription">No profile to connect. Update the subscription or pick a server from the list.</string>
+    <string name="connection_test_requires_vpn">Turn on VPN, then run the connection test again.</string>
+    <string name="connection_test_offline_hint">Offline test (no VPN). Latency does not reflect a full tunnel.</string>
+    <string name="connection_test_offline_policy_group_hint">Policy groups: offline probe uses the first member, not the full balancer rules.</string>
+    <string name="connection_test_config_invalid">Invalid profile configuration</string>
     <string name="connection_test_fail">Internet Unavailable</string>
     <string name="connection_test_error_status_code">Error code: #%d</string>
     <string name="connection_connected">Connected, tap to check connection</string>

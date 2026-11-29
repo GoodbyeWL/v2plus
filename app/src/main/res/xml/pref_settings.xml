@@ -101,6 +101,13 @@
             app:icon="@drawable/ic_autorenew_24dp" />
 
         <SwitchPreferenceCompat
+            android:key="pref_core_reload_on_handover"
+            android:defaultValue="true"
+            android:summary="@string/summary_pref_core_reload_on_handover"
+            android:title="@string/title_pref_core_reload_on_handover"
+            app:icon="@drawable/ic_network_check_24dp" />
+
+        <SwitchPreferenceCompat
             android:key="pref_append_http_proxy"
             android:summary="@string/summary_pref_append_http_proxy"
             android:title="@string/title_pref_append_http_proxy"

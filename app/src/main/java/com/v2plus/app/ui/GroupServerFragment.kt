@@ -430,7 +430,7 @@ class GroupServerFragment : BaseFragment<FragmentGroupServerBinding>(),
     fun scrollToSelectedServer() {
         val selectedGuid = MmkvManager.getSelectServer()
         if (selectedGuid.isNullOrEmpty()) {
-            ownerActivity.toast(R.string.title_file_chooser)
+            ownerActivity.toast(R.string.title_select_server_after_subscription)
             return
         }
 

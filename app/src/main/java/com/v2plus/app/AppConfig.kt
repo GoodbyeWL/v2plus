@@ -96,6 +96,7 @@ object AppConfig {
 
     /** Auto-reconnect: retry current server then failover to another on connection drop. */
     const val PREF_AUTO_RECONNECT = "pref_auto_reconnect"
+    const val PREF_CORE_RELOAD_ON_HANDOVER = "pref_core_reload_on_handover"
 
     /** Cache keys. */
     const val CACHE_SUBSCRIPTION_ID = "cache_subscription_id"
@@ -105,6 +106,11 @@ object AppConfig {
      */
     const val CACHE_LOCAL_PROXY_SESSION_USER = "cache_local_proxy_session_user"
     const val CACHE_LOCAL_PROXY_SESSION_PASS = "cache_local_proxy_session_pass"
+    /** Mirrors daemon core loop state so the main UI process can query VPN without a local controller. */
+    const val CACHE_VPN_CORE_RUNNING = "cache_vpn_core_running"
+    const val CACHE_VPN_CORE_HEARTBEAT_MS = "cache_vpn_core_heartbeat_ms"
+    const val CACHE_AUTO_RECONNECT_EXPECTED_SHUTDOWN = "cache_auto_reconnect_expected_shutdown"
+    const val CACHE_AUTO_RECONNECT_USER_STOPPED = "cache_auto_reconnect_user_stopped"
 
     /** Protocol identifiers. */
     const val PROTOCOL_FREEDOM = "freedom"
@@ -195,6 +201,8 @@ object AppConfig {
     const val MSG_MEASURE_CONFIG_NOTIFY = 73
     const val MSG_MEASURE_CONFIG_FINISH = 74
     const val MSG_RELOAD_SERVER_LIST = 80
+    const val MSG_FAILOVER_SUCCESS = 81
+    const val MSG_CORE_HANDOVER_FAILED = 82
 
     /** Notification channel IDs and names. */
     const val RAY_NG_CHANNEL_ID = "RAY_NG_M_CH_ID"

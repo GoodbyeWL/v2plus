@@ -12,6 +12,8 @@ import com.v2plus.app.databinding.ActivitySubEditBinding
 import com.v2plus.app.dto.SubscriptionItem
 import com.v2plus.app.extension.toast
 import com.v2plus.app.extension.toastSuccess
+import com.v2plus.app.dto.SubscriptionCache
+import com.v2plus.app.handler.AngConfigManager
 import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsChangeManager
 import com.v2plus.app.handler.SettingsManager
@@ -19,6 +21,7 @@ import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SubEditActivity : BaseActivity() {
     private val binding by lazy { ActivitySubEditBinding.inflate(layoutInflater) }
@@ -27,13 +30,16 @@ class SubEditActivity : BaseActivity() {
     private var save_config: MenuItem? = null
 
     private val editSubId by lazy { intent.getStringExtra("subId").orEmpty() }
+    /** Persisted id after the first save (new subscriptions). */
+    private var effectiveSubId: String = ""
+    private var isSaving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        //setContentView(binding.root)
         setContentViewWithToolbar(binding.root, showHomeAsUp = true, title = getString(R.string.title_sub_setting))
 
         SettingsChangeManager.makeSetupGroupTab()
+        effectiveSubId = editSubId
         if (editSubId == AppConfig.UNASSIGNED_SUBSCRIPTION_LIST_ID) {
             toast(R.string.sub_unassigned_cannot_edit)
             finish()
@@ -47,9 +53,6 @@ class SubEditActivity : BaseActivity() {
         }
     }
 
-    /**
-     * binding selected server config
-     */
     private fun bindingServer(subItem: SubscriptionItem): Boolean {
         binding.etRemarks.text = Utils.getEditable(subItem.remarks)
         binding.etGroup.text = Utils.getEditable(subItem.group)
@@ -64,9 +67,6 @@ class SubEditActivity : BaseActivity() {
         return true
     }
 
-    /**
-     * clear or init server config
-     */
     private fun clearServer(): Boolean {
         binding.etRemarks.text = null
         binding.etGroup.text = null
@@ -78,11 +78,13 @@ class SubEditActivity : BaseActivity() {
         return true
     }
 
-    /**
-     * save server config
-     */
     private fun saveServer(): Boolean {
-        val subItem = MmkvManager.decodeSubscription(editSubId) ?: SubscriptionItem()
+        if (isSaving) {
+            return false
+        }
+
+        val previous = effectiveSubId.takeIf { it.isNotBlank() }?.let { MmkvManager.decodeSubscription(it) }
+        val subItem = previous?.copy() ?: SubscriptionItem()
 
         subItem.remarks = binding.etRemarks.text.toString()
         subItem.group = binding.etGroup.text.toString()
@@ -113,36 +115,56 @@ class SubEditActivity : BaseActivity() {
             }
         }
 
-        MmkvManager.encodeSubscription(editSubId, subItem)
-        MessageUtil.sendMsg2UI(this, AppConfig.MSG_RELOAD_SERVER_LIST, "")
-        toastSuccess(R.string.toast_success)
-        finish()
+        val urlChanged = previous == null || previous.url != subItem.url
+        val shouldFetch = subItem.url.isNotBlank() && subItem.enabled && (previous == null || urlChanged)
+
+        isSaving = true
+        save_config?.isEnabled = false
+        showLoading()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val subId = MmkvManager.encodeSubscription(effectiveSubId, subItem)
+                effectiveSubId = subId
+                if (shouldFetch) {
+                    AngConfigManager.updateConfigViaSub(SubscriptionCache(subId, subItem))
+                    MmkvManager.ensureValidSelectedServer()
+                }
+                MessageUtil.sendMsg2UI(this@SubEditActivity, AppConfig.MSG_RELOAD_SERVER_LIST, "")
+                withContext(Dispatchers.Main) {
+                    hideLoading()
+                    toastSuccess(R.string.toast_success)
+                    finish()
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    isSaving = false
+                    save_config?.isEnabled = true
+                }
+            }
+        }
         return true
     }
 
-    /**
-     * save server config
-     */
     private fun deleteServer(): Boolean {
-        if (editSubId.isNotEmpty()) {
+        val subId = effectiveSubId.ifBlank { editSubId }
+        if (subId.isNotEmpty()) {
             if (MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE)) {
                 AlertDialog.Builder(this).setMessage(R.string.del_config_comfirm)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         lifecycleScope.launch(Dispatchers.IO) {
-                            SettingsManager.removeSubscriptionWithDefault(editSubId)
+                            SettingsManager.removeSubscriptionWithDefault(subId)
                             MessageUtil.sendMsg2UI(this@SubEditActivity, AppConfig.MSG_RELOAD_SERVER_LIST, "")
                             launch(Dispatchers.Main) {
                                 finish()
                             }
                         }
                     }
-                    .setNegativeButton(android.R.string.cancel) { _, _ ->
-                        // do nothing
-                    }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> Unit }
                     .show()
             } else {
                 lifecycleScope.launch(Dispatchers.IO) {
-                    SettingsManager.removeSubscriptionWithDefault(editSubId)
+                    SettingsManager.removeSubscriptionWithDefault(subId)
                     launch(Dispatchers.Main) {
                         finish()
                     }
@@ -156,7 +178,6 @@ class SubEditActivity : BaseActivity() {
         menuInflater.inflate(R.menu.action_server, menu)
         del_config = menu.findItem(R.id.del_config)
         save_config = menu.findItem(R.id.save_config)
-
         return super.onCreateOptionsMenu(menu)
     }
 
@@ -173,5 +194,4 @@ class SubEditActivity : BaseActivity() {
 
         else -> super.onOptionsItemSelected(item)
     }
-
 }

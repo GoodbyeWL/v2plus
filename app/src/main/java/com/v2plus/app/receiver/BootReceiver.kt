@@ -30,8 +30,8 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        if (MmkvManager.getSelectServer().isNullOrEmpty()) {
-            Log.w(AppConfig.TAG, "BootReceiver: No server selected")
+        if (!MmkvManager.ensureValidSelectedServer()) {
+            Log.w(AppConfig.TAG, "BootReceiver: No valid server selected")
             return
         }
 

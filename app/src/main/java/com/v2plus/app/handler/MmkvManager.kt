@@ -75,6 +75,61 @@ object MmkvManager {
         mainStorage.encode(KEY_SELECTED_SERVER, guid)
     }
 
+    fun hasValidSelectedServer(): Boolean {
+        val guid = getSelectServer() ?: return false
+        if (guid.isBlank()) return false
+        return decodeServerConfig(guid) != null
+    }
+
+    /**
+     * Picks the first available profile when the saved selection is missing or stale
+     * (typical after adding a subscription before manual refresh).
+     */
+    fun ensureValidSelectedServer(): Boolean {
+        if (hasValidSelectedServer()) return true
+        val stale = getSelectServer()
+        if (!stale.isNullOrBlank()) {
+            mainStorage.removeValueForKey(KEY_SELECTED_SERVER)
+        }
+        val pick = decodeAllServerList().firstOrNull { decodeServerConfig(it) != null }
+        if (pick != null) {
+            setSelectServer(pick)
+            return true
+        }
+        return false
+    }
+
+    fun setVpnCoreRunning(running: Boolean) {
+        encodeSettings(AppConfig.CACHE_VPN_CORE_RUNNING, running)
+    }
+
+    fun isVpnCoreRunning(): Boolean =
+        decodeSettingsBool(AppConfig.CACHE_VPN_CORE_RUNNING, false)
+
+    fun touchVpnCoreHeartbeat() {
+        encodeSettings(AppConfig.CACHE_VPN_CORE_HEARTBEAT_MS, System.currentTimeMillis())
+    }
+
+    fun isVpnCoreHeartbeatStale(maxAgeMs: Long = 120_000L): Boolean {
+        if (!isVpnCoreRunning()) return false
+        val last = decodeSettingsLong(AppConfig.CACHE_VPN_CORE_HEARTBEAT_MS, 0L)
+        return last <= 0L || System.currentTimeMillis() - last > maxAgeMs
+    }
+
+    fun setAutoReconnectExpectedShutdown(expected: Boolean) {
+        encodeSettings(AppConfig.CACHE_AUTO_RECONNECT_EXPECTED_SHUTDOWN, expected)
+    }
+
+    fun isAutoReconnectExpectedShutdown(): Boolean =
+        decodeSettingsBool(AppConfig.CACHE_AUTO_RECONNECT_EXPECTED_SHUTDOWN, false)
+
+    fun setAutoReconnectUserStopped(stopped: Boolean) {
+        encodeSettings(AppConfig.CACHE_AUTO_RECONNECT_USER_STOPPED, stopped)
+    }
+
+    fun isAutoReconnectUserStopped(): Boolean =
+        decodeSettingsBool(AppConfig.CACHE_AUTO_RECONNECT_USER_STOPPED, false)
+
     /**
      * Encodes the server list for a given subscription.
      * Saves to the subscription's serverList (including default subscription for ungrouped servers).
@@ -238,6 +293,28 @@ object MmkvManager {
         }
 
         serverList.clear()
+        encodeServerList(serverList, subId)
+    }
+
+    /**
+     * Removes subscription feed profiles but keeps [ProfileItem.userAdded] entries.
+     */
+    fun removeFeedServersViaSubid(subscriptionId: String?) {
+        val subId = getSubscriptionId(subscriptionId)
+        val serverList = decodeServerList(subId).toMutableList()
+        val iterator = serverList.iterator()
+        while (iterator.hasNext()) {
+            val guid = iterator.next()
+            if (decodeServerConfig(guid)?.userAdded == true) {
+                continue
+            }
+            if (getSelectServer() == guid) {
+                mainStorage.remove(KEY_SELECTED_SERVER)
+            }
+            profileFullStorage.remove(guid)
+            serverAffStorage.remove(guid)
+            iterator.remove()
+        }
         encodeServerList(serverList, subId)
     }
 
@@ -418,7 +495,7 @@ object MmkvManager {
      * @param guid The subscription GUID.
      * @param subItem The subscription item.
      */
-    fun encodeSubscription(guid: String, subItem: SubscriptionItem) {
+    fun encodeSubscription(guid: String, subItem: SubscriptionItem): String {
         val key = guid.ifBlank { Utils.getUuid() }
         subStorage.encode(key, JsonUtil.toJson(subItem))
 
@@ -427,6 +504,7 @@ object MmkvManager {
             subsList.add(key)
             encodeSubsList(subsList)
         }
+        return key
     }
 
     /**

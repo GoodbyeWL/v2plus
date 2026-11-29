@@ -10,6 +10,7 @@ import com.v2plus.app.R
 import com.v2plus.app.dto.ProfileItem
 import com.v2plus.app.dto.SubscriptionCache
 import com.v2plus.app.dto.SubscriptionItem
+import com.v2plus.app.dto.ImportBatchResult
 import com.v2plus.app.dto.SubscriptionUpdateResult
 import com.v2plus.app.enums.EConfigType
 import com.v2plus.app.extension.isNotNullEmpty
@@ -33,6 +34,19 @@ import java.net.URI
 
 object AngConfigManager {
 
+    fun describeImportResult(context: Context, result: ImportBatchResult): String? {
+        return when {
+            result.subscriptionCount > 0 && result.update.configCount > 0 ->
+                context.getString(R.string.subscription_added_and_updated)
+            result.subscriptionCount > 0 && result.update.failureCount > 0 ->
+                context.getString(R.string.subscription_added_but_update_failed)
+            result.subscriptionCount > 0 ->
+                context.getString(R.string.subscription_added_successfully)
+            result.configCount > 0 ->
+                context.getString(R.string.title_import_config_count, result.configCount)
+            else -> null
+        }
+    }
 
     /**
      * Shares the configuration to the clipboard.
@@ -170,26 +184,40 @@ object AngConfigManager {
      * @param server The server string.
      * @param subid The subscription ID.
      * @param append Whether to append the configurations.
-     * @return A pair containing the number of configurations and subscriptions imported.
+     * @return Import statistics including optional subscription fetch results.
      */
-    fun importBatchConfig(context: Context?, server: String?, subid: String, append: Boolean): Pair<Int, Int> {
+    fun importBatchConfig(context: Context?, server: String?, subid: String, append: Boolean): ImportBatchResult {
         val count = parseConfigsPayload(server, subid, append)
 
-        var countSub = parseBatchSubscription(server)
-        if (countSub <= 0) {
-            countSub = parseBatchSubscription(Utils.decode(server))
-        }
-        var broadcastSent = false
-        if (countSub > 0) {
-            val res = updateConfigViaSubAll(context)
-            if (res.successCount > 0) broadcastSent = true
+        var newSubGuids = parseBatchSubscription(server)
+        if (newSubGuids.isEmpty()) {
+            newSubGuids = parseBatchSubscription(Utils.decode(server))
         }
 
-        if (context != null && count > 0 && !broadcastSent) {
+        var updateResult = SubscriptionUpdateResult()
+        if (newSubGuids.isNotEmpty()) {
+            val allSubs = MmkvManager.decodeSubscriptions()
+            updateResult = newSubGuids.fold(SubscriptionUpdateResult()) { acc, guid ->
+                val sub = allSubs.find { it.guid == guid }
+                if (sub != null) acc + updateConfigViaSub(sub) else acc
+            }
+        }
+
+        val shouldBroadcast =
+            count > 0 || updateResult.configCount > 0 || newSubGuids.isNotEmpty()
+        if (context != null && shouldBroadcast) {
             MessageUtil.sendMsg2UI(context, AppConfig.MSG_RELOAD_SERVER_LIST, "")
         }
 
-        return count to countSub
+        if (count > 0 || newSubGuids.isNotEmpty()) {
+            MmkvManager.ensureValidSelectedServer()
+        }
+
+        return ImportBatchResult(
+            configCount = count,
+            subscriptionCount = newSubGuids.size,
+            update = updateResult,
+        )
     }
 
     /**
@@ -198,25 +226,25 @@ object AngConfigManager {
      * @param servers The servers string.
      * @return The number of subscriptions parsed.
      */
-    private fun parseBatchSubscription(servers: String?): Int {
+    private fun parseBatchSubscription(servers: String?): List<String> {
         try {
             if (servers == null) {
-                return 0
+                return emptyList()
             }
 
-            var count = 0
+            val added = mutableListOf<String>()
             servers.lines()
                 .distinct()
                 .forEach { str ->
                     if (Utils.isValidSubUrl(str)) {
-                        count += importUrlAsSubscription(str)
+                        importUrlAsSubscription(str)?.let { added.add(it) }
                     }
                 }
-            return count
+            return added
         } catch (e: Exception) {
             Log.e(AppConfig.TAG, "Failed to parse batch subscription", e)
         }
-        return 0
+        return emptyList()
     }
 
     /**
@@ -259,7 +287,7 @@ object AngConfigManager {
             // Batch save all parsed configs (only one serverList read/write)
             if (configs.isNotEmpty()) {
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeFeedServersViaSubid(subid)
                 }
                 val keyToProfile = batchSaveConfigs(configs, subid)
                 val matchKey = findMatchedProfileKey(keyToProfile, removedSelected)
@@ -286,7 +314,7 @@ object AngConfigManager {
 
         // Read serverList once
         val serverList = MmkvManager.decodeServerList(subid)
-        var needSetSelected = MmkvManager.getSelectServer().isNullOrBlank()
+        var needSetSelected = !MmkvManager.hasValidSelectedServer()
 
         configs.forEach { config ->
             val key = Utils.getUuid()
@@ -389,12 +417,9 @@ object AngConfigManager {
                     val jsonArr = jsonEl.asJsonArray
                     Log.i(AppConfig.TAG, "parseCustomConfigServer: JSON array detected, size=${jsonArr.size()}, subid=$subid")
                     if (jsonArr.size() > 0) {
-                        if (!append) {
-                            MmkvManager.removeServerViaSubid(subid)
-                        }
-                        var count = 0
-                        // Process in reverse so that first element ends up at top of list
-                        for (i in (jsonArr.size() - 1) downTo 0) {
+                        data class ParsedEntry(val config: ProfileItem, val raw: String)
+                        val parsed = mutableListOf<ParsedEntry>()
+                        for (i in 0 until jsonArr.size()) {
                             val el = jsonArr[i]
                             if (!el.isJsonObject) continue
                             val srvJson = JsonUtil.toJson(el.asJsonObject)
@@ -417,10 +442,23 @@ object AngConfigManager {
                             }
                             config.subscriptionId = subid
                             config.description = generateDescription(config)
-                            val key = MmkvManager.encodeServerConfig("", config)
-                            MmkvManager.encodeServerRaw(key, safe)
+                            parsed.add(ParsedEntry(config, safe))
+                        }
+                        if (parsed.isEmpty()) {
+                            return 0
+                        }
+                        if (!append) {
+                            MmkvManager.removeFeedServersViaSubid(subid)
+                        }
+                        var count = 0
+                        for (entry in parsed.asReversed()) {
+                            val key = MmkvManager.encodeServerConfig("", entry.config)
+                            MmkvManager.encodeServerRaw(key, entry.raw)
                             count += 1
-                            Log.i(AppConfig.TAG, "parseCustomConfigServer[$i]: saved ${config.configType} '${config.remarks}' key=$key")
+                            Log.i(
+                                AppConfig.TAG,
+                                "parseCustomConfigServer: saved ${entry.config.configType} '${entry.config.remarks}' key=$key",
+                            )
                         }
                         Log.i(AppConfig.TAG, "parseCustomConfigServer: array done, count=$count")
                         return count
@@ -443,7 +481,7 @@ object AngConfigManager {
                 config.subscriptionId = subid
                 config.description = generateDescription(config)
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeFeedServersViaSubid(subid)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, safe)
@@ -454,10 +492,10 @@ object AngConfigManager {
             return 0
         } else if (server.startsWith("[Interface]") && server.contains("[Peer]")) {
             try {
-                val config = WireguardFmt.parseWireguardConfFile(server) ?: return R.string.toast_incorrect_protocol
+                val config = WireguardFmt.parseWireguardConfFile(server) ?: return 0
                 config.description = generateDescription(config)
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeFeedServersViaSubid(subid)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, server)
@@ -637,6 +675,7 @@ object AngConfigManager {
             if (count > 0) {
                 it.subscription.lastUpdated = System.currentTimeMillis()
                 MmkvManager.encodeSubscription(it.guid, it.subscription)
+                MmkvManager.ensureValidSelectedServer()
                 Log.i(AppConfig.TAG, "Subscription updated: ${it.subscription.remarks}, $count configs")
                 return SubscriptionUpdateResult(
                     configCount = count,
@@ -774,16 +813,18 @@ object AngConfigManager {
      * @param url The URL.
      * @return The number of subscriptions imported.
      */
-    private fun importUrlAsSubscription(url: String): Int {
+    private fun importUrlAsSubscription(url: String): String? {
         val subscriptions = MmkvManager.decodeSubscriptions()
         subscriptions.forEach {
             if (it.subscription.url == url) {
-                return 0
+                return null
             }
         }
         val uri = URI(Utils.fixIllegalUrl(url))
         val subItem = SubscriptionItem()
-        
+        subItem.allowInsecureUrl = false
+        subItem.autoUpdate = Utils.isValidSubUrl(url)
+
         // Try to get name from fragment first
         if (!uri.fragment.isNullOrBlank()) {
             subItem.remarks = uri.fragment!!
@@ -810,8 +851,7 @@ object AngConfigManager {
         }
         
         subItem.url = url
-        MmkvManager.encodeSubscription("", subItem)
-        return 1
+        return MmkvManager.encodeSubscription("", subItem)
     }
 
     /** Generates a description for the profile.

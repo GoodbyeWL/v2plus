@@ -5,8 +5,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.app.Application
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.v2plus.app.AngApplication
@@ -19,26 +22,66 @@ import com.v2plus.app.enums.EConfigType
 import com.v2plus.app.extension.toast
 import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsManager
+import com.v2plus.app.service.CoreNetworkMonitor
 import com.v2plus.app.service.V2RayProxyOnlyService
 import com.v2plus.app.service.V2RayVpnService
 import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
+import libv2ray.ProcessFinder
 import java.lang.ref.SoftReference
+import java.net.InetSocketAddress
 
 object V2RayServiceManager {
 
     private val coreController: CoreController = V2RayNativeManager.newCoreController(CoreCallback())
+    private var processFinder: XrayProcessFinder? = null
+    private var networkMonitor: CoreNetworkMonitor? = null
+    private var currentVpnInterface: ParcelFileDescriptor? = null
 
     @Volatile
     private var coreSession: Long = 0
 
+    @Volatile
+    private var isReloading = false
+
+    private var coreHeartbeatJob: Job? = null
+
+    private const val CORE_HEARTBEAT_INTERVAL_MS = 30_000L
+
+    private fun isCoreDaemonProcess(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val name = Application.getProcessName()
+            return name.endsWith(":RunSoLibV2RayDaemon")
+        }
+        return serviceControl?.get()?.getService() != null
+    }
+
+    private fun mirrorCoreRunning(running: Boolean) {
+        MmkvManager.setVpnCoreRunning(running)
+        if (running) {
+            MmkvManager.touchVpnCoreHeartbeat()
+        }
+    }
+
     /** Whether the V2Ray core loop is currently running. */
-    fun isRunning(): Boolean = coreController.isRunning
+    fun isRunning(): Boolean {
+        return if (isCoreDaemonProcess()) {
+            coreController.isRunning
+        } else {
+            if (MmkvManager.isVpnCoreHeartbeatStale()) {
+                return false
+            }
+            MmkvManager.isVpnCoreRunning()
+        }
+    }
 
     fun currentCoreSession(): Long = coreSession
 
@@ -89,7 +132,12 @@ object V2RayServiceManager {
     var serviceControl: SoftReference<ServiceControl>? = null
         set(value) {
             field = value
-            V2RayNativeManager.initCoreEnv(value?.get()?.getService())
+            val service = value?.get()?.getService()
+            V2RayNativeManager.initCoreEnv(service)
+            if (service != null && processFinder == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                processFinder = XrayProcessFinder(service)
+                coreController.registerProcessFinder(processFinder)
+            }
         }
 
     /**
@@ -98,8 +146,8 @@ object V2RayServiceManager {
      * @return True if the service was started successfully, false otherwise.
      */
     fun startVServiceFromToggle(context: Context): Boolean {
-        if (MmkvManager.getSelectServer().isNullOrEmpty()) {
-            context.toast(R.string.app_tile_first_use)
+        if (!MmkvManager.ensureValidSelectedServer()) {
+            context.toast(R.string.title_select_server_after_subscription)
             return false
         }
         startVService(context)
@@ -167,14 +215,22 @@ object V2RayServiceManager {
         val guid = MmkvManager.getSelectServer()
         if (guid == null) {
             Log.e(AppConfig.TAG, "StartCore-Manager: No server selected")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "No server selected")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_no_server),
+            )
             return false
         }
 
         val config = MmkvManager.decodeServerConfig(guid)
         if (config == null) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Failed to decode server config")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to decode server config")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_decode_config),
+            )
             return false
         }
 
@@ -182,7 +238,11 @@ object V2RayServiceManager {
         val result = V2rayConfigManager.getV2rayConfig(service, guid)
         if (!result.status) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Failed to get V2Ray config")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to get V2Ray config")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_build_config),
+            )
             return false
         }
 
@@ -210,9 +270,14 @@ object V2RayServiceManager {
             coreController.startLoop(result.content, tunFd)
         } catch (e: Exception) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Failed to start core loop", e)
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to start core loop: ${e.message}")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_core_loop, e.message ?: "?"),
+            )
             NotificationManager.cancelNotification()
             clearLocalProxySessionMmkv()
+            mirrorCoreRunning(false)
             return false
         }
 
@@ -234,11 +299,21 @@ object V2RayServiceManager {
         
         if (!coreStarted) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Core failed to start within timeout")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Core failed to start within timeout")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_core_timeout),
+            )
             NotificationManager.cancelNotification()
             clearLocalProxySessionMmkv()
+            mirrorCoreRunning(false)
             return false
         }
+
+        mirrorCoreRunning(true)
+        currentVpnInterface = vpnInterface
+        startNetworkMonitor(service)
+        startCoreHeartbeat()
 
         try {
             MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
@@ -302,11 +377,16 @@ object V2RayServiceManager {
             return false
         }
 
+        stopNetworkMonitor()
+        stopCoreHeartbeat()
+
         val uiContext = service ?: try {
             AngApplication.application
         } catch (_: Exception) {
             null
         }
+        mirrorCoreRunning(false)
+
         if (uiContext != null) {
             MessageUtil.sendMsg2UI(uiContext, AppConfig.MSG_STATE_STOP_SUCCESS, "")
         }
@@ -335,6 +415,7 @@ object V2RayServiceManager {
      * Go payload format: tag,direction,value;tag,direction,value;
      */
     fun queryAllOutboundTrafficStats(): List<OutboundTrafficStat> {
+        if (!isRunning()) return emptyList()
         val payload = try {
             coreController.queryAllOutboundTrafficStats()
         } catch (e: Exception) {
@@ -365,7 +446,7 @@ object V2RayServiceManager {
      * Also fetches remote IP information if the delay test was successful.
      */
     private fun measureV2rayDelay() {
-        if (coreController.isRunning == false) {
+        if (!coreController.isRunning || isReloading) {
             return
         }
 
@@ -378,14 +459,16 @@ object V2RayServiceManager {
                 time = coreController.measureDelay(SettingsManager.getDelayTestUrl())
             } catch (e: Exception) {
                 Log.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                errorStr = e.message?.substringAfter("\":") ?: "empty message"
+                errorStr = CoreErrorFormatter.formatDelayTestError(service, e)
             }
             if (time == -1L) {
                 try {
                     time = coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
                 } catch (e: Exception) {
                     Log.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                    errorStr = e.message?.substringAfter("\":") ?: "empty message"
+                    if (errorStr.isEmpty()) {
+                        errorStr = CoreErrorFormatter.formatDelayTestError(service, e)
+                    }
                 }
             }
 
@@ -410,7 +493,7 @@ object V2RayServiceManager {
      * @return delay in ms (>= 0 means OK), or -1 on failure.
      */
     fun probeConnection(): Long {
-        if (!coreController.isRunning) return -1L
+        if (!coreController.isRunning || isReloading) return -1L
         return try {
             val t = coreController.measureDelay(SettingsManager.getDelayTestUrl())
             if (t >= 0) t
@@ -429,6 +512,167 @@ object V2RayServiceManager {
         return serviceControl?.get()?.getService()
     }
 
+    private fun startNetworkMonitor(service: Service) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        if (networkMonitor != null) return
+        val cm = service.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        networkMonitor = CoreNetworkMonitor(
+            connectivity = cm,
+            onUnderlyingNetworksChanged = { networks ->
+                serviceControl?.get()?.applyUpstreamNetworks(networks)
+            },
+            onHandover = { reloadCore() },
+        ).also { it.register() }
+    }
+
+    private fun stopNetworkMonitor() {
+        networkMonitor?.unregister()
+        networkMonitor = null
+        currentVpnInterface = null
+    }
+
+    private fun startCoreHeartbeat() {
+        coreHeartbeatJob?.cancel()
+        coreHeartbeatJob = CoroutineScope(Dispatchers.IO).launch {
+            while (isActive) {
+                if (coreController.isRunning) {
+                    MmkvManager.touchVpnCoreHeartbeat()
+                }
+                delay(CORE_HEARTBEAT_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopCoreHeartbeat() {
+        coreHeartbeatJob?.cancel()
+        coreHeartbeatJob = null
+    }
+
+    /**
+     * Rebuilds Xray config in place when the physical network changes (e.g. LTE → Wi‑Fi).
+     */
+    private fun reloadCore() {
+        if (!SettingsManager.isCoreReloadOnHandover()) return
+        if (isReloading) return
+        val service = getService() ?: return
+        if (!coreController.isRunning) return
+        val tun = currentVpnInterface
+        val guid = MmkvManager.getSelectServer() ?: return
+
+        isReloading = true
+        var coreWasStopped = false
+        try {
+            Log.i(AppConfig.TAG, "StartCore-Manager: Core reload start")
+            coreController.stopLoop()
+            coreWasStopped = true
+            if (!waitForCoreStopped(5000L)) {
+                Log.w(AppConfig.TAG, "StartCore-Manager: Core reload aborted (stop timeout)")
+                return
+            }
+
+            val config = MmkvManager.decodeServerConfig(guid)
+            if (config == null) {
+                Log.e(AppConfig.TAG, "StartCore-Manager: Core reload missing config for $guid")
+                recoverFromCoreReloadFailure(service, guid, tun, coreWasStopped)
+                return
+            }
+
+            val result = V2rayConfigManager.getV2rayConfig(service, guid)
+            if (!result.status) {
+                Log.e(AppConfig.TAG, "StartCore-Manager: Core reload config build failed")
+                recoverFromCoreReloadFailure(service, guid, tun, coreWasStopped)
+                return
+            }
+
+            currentConfig = config
+            if (restartCoreLoopAfterReload(service, result.content, tun)) {
+                Log.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
+            } else {
+                Log.e(AppConfig.TAG, "StartCore-Manager: Core reload failed to start")
+                recoverFromCoreReloadFailure(service, guid, tun, coreWasStopped)
+            }
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "StartCore-Manager: Core reload failed", e)
+            if (coreWasStopped) {
+                recoverFromCoreReloadFailure(service, guid, tun, true)
+            }
+        } finally {
+            isReloading = false
+        }
+    }
+
+    private fun restartCoreLoopAfterReload(
+        service: Service,
+        configJson: String,
+        tun: ParcelFileDescriptor?,
+    ): Boolean {
+        return try {
+            var tunFd = tun?.fd ?: 0
+            if (SettingsManager.isUsingHevTun()) {
+                tunFd = 0
+            }
+            coreController.startLoop(configJson, tunFd)
+            if (waitForCoreRunning(10_000L)) {
+                mirrorCoreRunning(true)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "StartCore-Manager: restartCoreLoopAfterReload failed", e)
+            false
+        }
+    }
+
+    private fun recoverFromCoreReloadFailure(
+        service: Service,
+        guid: String,
+        tun: ParcelFileDescriptor?,
+        coreWasStopped: Boolean,
+    ) {
+        if (!coreWasStopped) return
+        try {
+            val result = V2rayConfigManager.getV2rayConfig(service, guid)
+            if (result.status && restartCoreLoopAfterReload(service, result.content, tun)) {
+                Log.i(AppConfig.TAG, "StartCore-Manager: Core reload recovery succeeded")
+                return
+            }
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "StartCore-Manager: Core reload recovery threw", e)
+        }
+        mirrorCoreRunning(false)
+        MessageUtil.sendMsg2UI(service, AppConfig.MSG_CORE_HANDOVER_FAILED, "")
+        Log.e(AppConfig.TAG, "StartCore-Manager: Core reload recovery failed, triggering auto-reconnect")
+        AutoReconnectManager.onUnexpectedStop()
+    }
+
+    private fun waitForCoreRunning(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var sleepDuration = 50L
+        while (System.currentTimeMillis() < deadline) {
+            if (coreController.isRunning) return true
+            Thread.sleep(sleepDuration)
+            if (sleepDuration < 200L) {
+                sleepDuration = (sleepDuration * 1.5).toLong().coerceAtMost(200L)
+            }
+        }
+        return coreController.isRunning
+    }
+
+    private fun waitForCoreStopped(timeoutMs: Long): Boolean {
+        if (!coreController.isRunning) return true
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var sleepDuration = 50L
+        while (System.currentTimeMillis() < deadline) {
+            if (!coreController.isRunning) return true
+            Thread.sleep(sleepDuration)
+            if (sleepDuration < 200L) {
+                sleepDuration = (sleepDuration * 1.5).toLong().coerceAtMost(200L)
+            }
+        }
+        return !coreController.isRunning
+    }
+
     private fun clearLocalProxySessionMmkv() {
         MmkvManager.encodeSettings(AppConfig.CACHE_LOCAL_PROXY_SESSION_USER, "")
         MmkvManager.encodeSettings(AppConfig.CACHE_LOCAL_PROXY_SESSION_PASS, "")
@@ -438,6 +682,36 @@ object V2RayServiceManager {
      * Core callback handler implementation for handling V2Ray core events.
      * Handles startup, shutdown, socket protection, and status emission.
      */
+    private class XrayProcessFinder(context: Context) : ProcessFinder {
+        private val cm: ConnectivityManager? = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+        override fun findProcessByConnection(
+            network: String,
+            srcIP: String,
+            srcPort: Long,
+            destIP: String,
+            destPort: Long,
+        ): Long {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return -1L
+            if (cm == null) return -1L
+            val proto = when (network) {
+                "tcp" -> OsConstants.IPPROTO_TCP
+                "udp" -> OsConstants.IPPROTO_UDP
+                else -> return -1L
+            }
+            if (destIP.isBlank() || destPort == 0L) return -1L
+            return try {
+                cm.getConnectionOwnerUid(
+                    proto,
+                    InetSocketAddress(srcIP, srcPort.toInt()),
+                    InetSocketAddress(destIP, destPort.toInt()),
+                ).toLong()
+            } catch (_: Exception) {
+                -1L
+            }
+        }
+    }
+
     private class CoreCallback : CoreCallbackHandler {
         /**
          * Called when V2Ray core starts up.
@@ -460,6 +734,10 @@ object V2RayServiceManager {
             // User/reconnect stop: VPN service is already tearing down. Do not call
             // stopService() again — serviceControl now points at the new instance.
             if (AutoReconnectManager.isExpectedShutdown()) {
+                return 0
+            }
+            if (isReloading) {
+                Log.i(AppConfig.TAG, "StartCore-Manager: ignoring core shutdown during handover reload")
                 return 0
             }
             val serviceControl = serviceControl?.get() ?: return -1
@@ -527,15 +805,22 @@ object V2RayServiceManager {
                 }
 
                 AppConfig.MSG_STATE_RESTART -> {
-                    Log.i(AppConfig.TAG, "StartCore-Manager: Restart service")
-                    AutoReconnectManager.markExpectedShutdown()
-                    serviceControl.stopService()
-                    val deadline = System.currentTimeMillis() + 4000L
-                    while (coreController.isRunning && System.currentTimeMillis() < deadline) {
-                        Thread.sleep(50L)
-                    }
-                    Thread.sleep(200L)
-                    startVService(serviceControl.getService())
+                    val pending = goAsync()
+                    Thread {
+                        try {
+                            Log.i(AppConfig.TAG, "StartCore-Manager: Restart service")
+                            AutoReconnectManager.markExpectedShutdown()
+                            serviceControl.stopService()
+                            val deadline = System.currentTimeMillis() + 4000L
+                            while (coreController.isRunning && System.currentTimeMillis() < deadline) {
+                                Thread.sleep(50L)
+                            }
+                            Thread.sleep(200L)
+                            startVService(serviceControl.getService())
+                        } finally {
+                            pending.finish()
+                        }
+                    }.start()
                 }
 
                 AppConfig.MSG_MEASURE_DELAY -> {
