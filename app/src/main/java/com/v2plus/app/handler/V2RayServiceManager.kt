@@ -22,6 +22,7 @@ import com.v2plus.app.enums.EConfigType
 import com.v2plus.app.extension.toast
 import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsManager
+import com.v2plus.app.service.CoreNetworkMonitor
 import com.v2plus.app.service.V2RayProxyOnlyService
 import com.v2plus.app.service.V2RayVpnService
 import com.v2plus.app.util.MessageUtil
@@ -39,9 +40,14 @@ object V2RayServiceManager {
 
     private val coreController: CoreController = V2RayNativeManager.newCoreController(CoreCallback())
     private var processFinder: XrayProcessFinder? = null
+    private var networkMonitor: CoreNetworkMonitor? = null
+    private var currentVpnInterface: ParcelFileDescriptor? = null
 
     @Volatile
     private var coreSession: Long = 0
+
+    @Volatile
+    private var isReloading = false
 
     private fun isCoreDaemonProcess(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -272,6 +278,8 @@ object V2RayServiceManager {
         }
 
         mirrorCoreRunning(true)
+        currentVpnInterface = vpnInterface
+        startNetworkMonitor(service)
 
         try {
             MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
@@ -334,6 +342,8 @@ object V2RayServiceManager {
             Log.w(AppConfig.TAG, "StartCore-Manager: skip stop cleanup, newer session is active")
             return false
         }
+
+        stopNetworkMonitor()
 
         val uiContext = service ?: try {
             AngApplication.application
@@ -401,7 +411,7 @@ object V2RayServiceManager {
      * Also fetches remote IP information if the delay test was successful.
      */
     private fun measureV2rayDelay() {
-        if (coreController.isRunning == false) {
+        if (!coreController.isRunning || isReloading) {
             return
         }
 
@@ -448,7 +458,7 @@ object V2RayServiceManager {
      * @return delay in ms (>= 0 means OK), or -1 on failure.
      */
     fun probeConnection(): Long {
-        if (!coreController.isRunning) return -1L
+        if (!coreController.isRunning || isReloading) return -1L
         return try {
             val t = coreController.measureDelay(SettingsManager.getDelayTestUrl())
             if (t >= 0) t
@@ -465,6 +475,102 @@ object V2RayServiceManager {
      */
     private fun getService(): Service? {
         return serviceControl?.get()?.getService()
+    }
+
+    private fun startNetworkMonitor(service: Service) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        if (networkMonitor != null) return
+        val cm = service.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        networkMonitor = CoreNetworkMonitor(
+            connectivity = cm,
+            onUnderlyingNetworksChanged = { networks ->
+                serviceControl?.get()?.applyUpstreamNetworks(networks)
+            },
+            onHandover = { reloadCore() },
+        ).also { it.register() }
+    }
+
+    private fun stopNetworkMonitor() {
+        networkMonitor?.unregister()
+        networkMonitor = null
+        currentVpnInterface = null
+    }
+
+    /**
+     * Rebuilds Xray config in place when the physical network changes (e.g. LTE → Wi‑Fi).
+     */
+    private fun reloadCore() {
+        if (isReloading) return
+        val service = getService() ?: return
+        if (!coreController.isRunning) return
+        val tun = currentVpnInterface
+        val guid = MmkvManager.getSelectServer() ?: return
+
+        isReloading = true
+        try {
+            Log.i(AppConfig.TAG, "StartCore-Manager: Core reload start")
+            coreController.stopLoop()
+            if (!waitForCoreStopped(5000L)) {
+                Log.w(AppConfig.TAG, "StartCore-Manager: Core reload aborted (stop timeout)")
+                return
+            }
+
+            val config = MmkvManager.decodeServerConfig(guid)
+            if (config == null) {
+                Log.e(AppConfig.TAG, "StartCore-Manager: Core reload missing config for $guid")
+                return
+            }
+
+            val result = V2rayConfigManager.getV2rayConfig(service, guid)
+            if (!result.status) {
+                Log.e(AppConfig.TAG, "StartCore-Manager: Core reload config build failed")
+                return
+            }
+
+            currentConfig = config
+            var tunFd = tun?.fd ?: 0
+            if (SettingsManager.isUsingHevTun()) {
+                tunFd = 0
+            }
+
+            coreController.startLoop(result.content, tunFd)
+            if (waitForCoreRunning(10_000L)) {
+                Log.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
+            } else {
+                Log.e(AppConfig.TAG, "StartCore-Manager: Core reload failed to start")
+            }
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "StartCore-Manager: Core reload failed", e)
+        } finally {
+            isReloading = false
+        }
+    }
+
+    private fun waitForCoreRunning(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var sleepDuration = 50L
+        while (System.currentTimeMillis() < deadline) {
+            if (coreController.isRunning) return true
+            Thread.sleep(sleepDuration)
+            if (sleepDuration < 200L) {
+                sleepDuration = (sleepDuration * 1.5).toLong().coerceAtMost(200L)
+            }
+        }
+        return coreController.isRunning
+    }
+
+    private fun waitForCoreStopped(timeoutMs: Long): Boolean {
+        if (!coreController.isRunning) return true
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var sleepDuration = 50L
+        while (System.currentTimeMillis() < deadline) {
+            if (!coreController.isRunning) return true
+            Thread.sleep(sleepDuration)
+            if (sleepDuration < 200L) {
+                sleepDuration = (sleepDuration * 1.5).toLong().coerceAtMost(200L)
+            }
+        }
+        return !coreController.isRunning
     }
 
     private fun clearLocalProxySessionMmkv() {

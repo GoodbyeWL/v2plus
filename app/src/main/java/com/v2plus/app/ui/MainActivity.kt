@@ -278,7 +278,12 @@ class MainActivity : HelperBaseActivity() {
             setTestState(getString(R.string.connection_test_testing))
             mainViewModel.testCurrentServerRealPing()
         } else {
-            toast(R.string.connection_test_requires_vpn)
+            if (!MmkvManager.ensureValidSelectedServer()) {
+                toast(R.string.title_select_server_after_subscription)
+                return
+            }
+            setTestState(getString(R.string.connection_test_testing))
+            mainViewModel.testSelectedServerRealPingOffline()
         }
     }
 

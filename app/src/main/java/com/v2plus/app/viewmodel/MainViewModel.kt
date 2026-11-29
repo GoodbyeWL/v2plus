@@ -27,6 +27,8 @@ import com.v2plus.app.handler.AngConfigManager
 import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsManager
 import com.v2plus.app.handler.SpeedtestManager
+import com.v2plus.app.handler.V2RayNativeManager
+import com.v2plus.app.handler.V2rayConfigManager
 import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
 import kotlinx.coroutines.CoroutineScope
@@ -269,6 +271,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun testCurrentServerRealPing() {
         MessageUtil.sendMsg2Service(getApplication(), AppConfig.MSG_MEASURE_DELAY, "")
+    }
+
+    /**
+     * Runs an outbound delay test through Xray without starting VPN (same path as batch real ping).
+     */
+    fun testSelectedServerRealPingOffline() {
+        val guid = MmkvManager.getSelectServer() ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            V2RayNativeManager.ensureCoreEnv(getApplication())
+            val configResult = V2rayConfigManager.getV2rayConfig4Speedtest(getApplication(), guid)
+            if (!configResult.status) {
+                withContext(Dispatchers.Main) {
+                    updateTestResultAction.value =
+                        getApplication<AngApplication>().getString(
+                            R.string.connection_test_error,
+                            getApplication<AngApplication>().getString(R.string.connection_test_config_invalid),
+                        )
+                }
+                return@launch
+            }
+            var time = V2RayNativeManager.measureOutboundDelay(
+                configResult.content,
+                SettingsManager.getDelayTestUrl(),
+            )
+            if (time < 0) {
+                time = V2RayNativeManager.measureOutboundDelay(
+                    configResult.content,
+                    SettingsManager.getDelayTestUrl(true),
+                )
+            }
+            withContext(Dispatchers.Main) {
+                updateTestResultAction.value = if (time >= 0) {
+                    getApplication<AngApplication>().getString(R.string.connection_test_available, time) +
+                        "\n" + getApplication<AngApplication>().getString(R.string.connection_test_offline_hint)
+                } else {
+                    getApplication<AngApplication>().getString(R.string.connection_test_fail)
+                }
+            }
+        }
     }
 
     /**
