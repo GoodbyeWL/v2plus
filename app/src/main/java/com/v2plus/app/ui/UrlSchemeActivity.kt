@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import androidx.lifecycle.lifecycleScope
 import com.v2plus.app.AngApplication
 import com.v2plus.app.AppConfig
 import com.v2plus.app.R
@@ -31,17 +30,18 @@ class UrlSchemeActivity : BaseActivity() {
             null
         }
 
-        if (importPayload.isNullOrBlank()) {
+        if (importPayload == null || importPayload.first.isBlank()) {
             toastError(R.string.toast_failure)
             openMainAndFinish()
             return
         }
 
+        val payloadText = importPayload.first
         showLoading()
         AngApplication.application.applicationScope.launch(Dispatchers.IO) {
             val importResult = AngConfigManager.importBatchConfig(
                 AngApplication.application,
-                importPayload.first,
+                payloadText,
                 "",
                 false,
             )

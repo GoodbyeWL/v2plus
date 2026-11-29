@@ -54,9 +54,7 @@ object V2RayServiceManager {
 
     private var coreHeartbeatJob: Job? = null
 
-    private companion object {
-        const val CORE_HEARTBEAT_INTERVAL_MS = 30_000L
-    }
+    private const val CORE_HEARTBEAT_INTERVAL_MS = 30_000L
 
     private fun isCoreDaemonProcess(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
