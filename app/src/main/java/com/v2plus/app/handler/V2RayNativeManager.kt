@@ -69,9 +69,16 @@ object V2RayNativeManager {
         return try {
             Libv2ray.measureOutboundDelay(config, testUrl)
         } catch (e: Exception) {
-            Log.e(AppConfig.TAG, "Failed to measure outbound delay", e)
+            Log.e(AppConfig.TAG, "Failed to measure outbound delay: ${CoreErrorFormatter.formatDelayTestError(e)}", e)
             -1L
         }
+    }
+
+    /**
+     * Ensures JNI environment is ready in the current process (UI, daemon, or test worker).
+     */
+    fun ensureCoreEnv(context: Context?) {
+        initCoreEnv(context)
     }
 
     /**

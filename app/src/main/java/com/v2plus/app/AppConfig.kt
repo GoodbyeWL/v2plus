@@ -105,6 +105,8 @@ object AppConfig {
      */
     const val CACHE_LOCAL_PROXY_SESSION_USER = "cache_local_proxy_session_user"
     const val CACHE_LOCAL_PROXY_SESSION_PASS = "cache_local_proxy_session_pass"
+    /** Mirrors daemon core loop state so the main UI process can query VPN without a local controller. */
+    const val CACHE_VPN_CORE_RUNNING = "cache_vpn_core_running"
 
     /** Protocol identifiers. */
     const val PROTOCOL_FREEDOM = "freedom"

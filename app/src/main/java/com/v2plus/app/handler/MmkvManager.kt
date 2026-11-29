@@ -75,6 +75,37 @@ object MmkvManager {
         mainStorage.encode(KEY_SELECTED_SERVER, guid)
     }
 
+    fun hasValidSelectedServer(): Boolean {
+        val guid = getSelectServer() ?: return false
+        if (guid.isBlank()) return false
+        return decodeServerConfig(guid) != null
+    }
+
+    /**
+     * Picks the first available profile when the saved selection is missing or stale
+     * (typical after adding a subscription before manual refresh).
+     */
+    fun ensureValidSelectedServer(): Boolean {
+        if (hasValidSelectedServer()) return true
+        val stale = getSelectServer()
+        if (!stale.isNullOrBlank()) {
+            mainStorage.removeValueForKey(KEY_SELECTED_SERVER)
+        }
+        val pick = decodeAllServerList().firstOrNull { decodeServerConfig(it) != null }
+        if (pick != null) {
+            setSelectServer(pick)
+            return true
+        }
+        return false
+    }
+
+    fun setVpnCoreRunning(running: Boolean) {
+        encodeSettings(AppConfig.CACHE_VPN_CORE_RUNNING, running)
+    }
+
+    fun isVpnCoreRunning(): Boolean =
+        decodeSettingsBool(AppConfig.CACHE_VPN_CORE_RUNNING, false)
+
     /**
      * Encodes the server list for a given subscription.
      * Saves to the subscription's serverList (including default subscription for ungrouped servers).

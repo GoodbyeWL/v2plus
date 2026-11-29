@@ -5,8 +5,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.app.Application
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.v2plus.app.AngApplication
@@ -28,17 +31,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
+import libv2ray.ProcessFinder
 import java.lang.ref.SoftReference
+import java.net.InetSocketAddress
 
 object V2RayServiceManager {
 
     private val coreController: CoreController = V2RayNativeManager.newCoreController(CoreCallback())
+    private var processFinder: XrayProcessFinder? = null
 
     @Volatile
     private var coreSession: Long = 0
 
+    private fun isCoreDaemonProcess(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val name = Application.getProcessName()
+            return name.endsWith(":RunSoLibV2RayDaemon")
+        }
+        return serviceControl?.get()?.getService() != null
+    }
+
+    private fun mirrorCoreRunning(running: Boolean) {
+        MmkvManager.setVpnCoreRunning(running)
+    }
+
     /** Whether the V2Ray core loop is currently running. */
-    fun isRunning(): Boolean = coreController.isRunning
+    fun isRunning(): Boolean {
+        return if (isCoreDaemonProcess()) {
+            coreController.isRunning
+        } else {
+            MmkvManager.isVpnCoreRunning()
+        }
+    }
 
     fun currentCoreSession(): Long = coreSession
 
@@ -89,7 +113,12 @@ object V2RayServiceManager {
     var serviceControl: SoftReference<ServiceControl>? = null
         set(value) {
             field = value
-            V2RayNativeManager.initCoreEnv(value?.get()?.getService())
+            val service = value?.get()?.getService()
+            V2RayNativeManager.initCoreEnv(service)
+            if (service != null && processFinder == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                processFinder = XrayProcessFinder(service)
+                coreController.registerProcessFinder(processFinder)
+            }
         }
 
     /**
@@ -98,8 +127,8 @@ object V2RayServiceManager {
      * @return True if the service was started successfully, false otherwise.
      */
     fun startVServiceFromToggle(context: Context): Boolean {
-        if (MmkvManager.getSelectServer().isNullOrEmpty()) {
-            context.toast(R.string.app_tile_first_use)
+        if (!MmkvManager.ensureValidSelectedServer()) {
+            context.toast(R.string.title_select_server_after_subscription)
             return false
         }
         startVService(context)
@@ -213,6 +242,7 @@ object V2RayServiceManager {
             MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to start core loop: ${e.message}")
             NotificationManager.cancelNotification()
             clearLocalProxySessionMmkv()
+            mirrorCoreRunning(false)
             return false
         }
 
@@ -237,8 +267,11 @@ object V2RayServiceManager {
             MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Core failed to start within timeout")
             NotificationManager.cancelNotification()
             clearLocalProxySessionMmkv()
+            mirrorCoreRunning(false)
             return false
         }
+
+        mirrorCoreRunning(true)
 
         try {
             MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
@@ -307,6 +340,8 @@ object V2RayServiceManager {
         } catch (_: Exception) {
             null
         }
+        mirrorCoreRunning(false)
+
         if (uiContext != null) {
             MessageUtil.sendMsg2UI(uiContext, AppConfig.MSG_STATE_STOP_SUCCESS, "")
         }
@@ -335,6 +370,7 @@ object V2RayServiceManager {
      * Go payload format: tag,direction,value;tag,direction,value;
      */
     fun queryAllOutboundTrafficStats(): List<OutboundTrafficStat> {
+        if (!isRunning()) return emptyList()
         val payload = try {
             coreController.queryAllOutboundTrafficStats()
         } catch (e: Exception) {
@@ -378,14 +414,16 @@ object V2RayServiceManager {
                 time = coreController.measureDelay(SettingsManager.getDelayTestUrl())
             } catch (e: Exception) {
                 Log.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                errorStr = e.message?.substringAfter("\":") ?: "empty message"
+                errorStr = CoreErrorFormatter.formatDelayTestError(e)
             }
             if (time == -1L) {
                 try {
                     time = coreController.measureDelay(SettingsManager.getDelayTestUrl(true))
                 } catch (e: Exception) {
                     Log.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                    errorStr = e.message?.substringAfter("\":") ?: "empty message"
+                    if (errorStr.isEmpty()) {
+                        errorStr = CoreErrorFormatter.formatDelayTestError(e)
+                    }
                 }
             }
 
@@ -438,6 +476,36 @@ object V2RayServiceManager {
      * Core callback handler implementation for handling V2Ray core events.
      * Handles startup, shutdown, socket protection, and status emission.
      */
+    private class XrayProcessFinder(context: Context) : ProcessFinder {
+        private val cm: ConnectivityManager? = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+        override fun findProcessByConnection(
+            network: String,
+            srcIP: String,
+            srcPort: Long,
+            destIP: String,
+            destPort: Long,
+        ): Long {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return -1L
+            if (cm == null) return -1L
+            val proto = when (network) {
+                "tcp" -> OsConstants.IPPROTO_TCP
+                "udp" -> OsConstants.IPPROTO_UDP
+                else -> return -1L
+            }
+            if (destIP.isBlank() || destPort == 0L) return -1L
+            return try {
+                cm.getConnectionOwnerUid(
+                    proto,
+                    InetSocketAddress(srcIP, srcPort.toInt()),
+                    InetSocketAddress(destIP, destPort.toInt()),
+                ).toLong()
+            } catch (_: Exception) {
+                -1L
+            }
+        }
+    }
+
     private class CoreCallback : CoreCallbackHandler {
         /**
          * Called when V2Ray core starts up.

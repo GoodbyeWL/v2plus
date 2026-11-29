@@ -7,6 +7,8 @@ import androidx.work.WorkManager
 import com.tencent.mmkv.MMKV
 import com.v2plus.app.AppConfig.ANG_PACKAGE
 import com.v2plus.app.handler.SettingsManager
+import com.v2plus.app.handler.V2RayNativeManager
+import android.util.Log
 
 class AngApplication : MultiDexApplication() {
     companion object {
@@ -40,6 +42,12 @@ class AngApplication : MultiDexApplication() {
         // Ensure critical preference defaults are present in MMKV early
         SettingsManager.initApp(this)
         SettingsManager.setNightMode()
+
+        try {
+            V2RayNativeManager.ensureCoreEnv(this)
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "Core env init deferred until VPN service starts", e)
+        }
 
         es.dmoral.toasty.Toasty.Config.getInstance()
             .setGravity(android.view.Gravity.BOTTOM, 0, 300)

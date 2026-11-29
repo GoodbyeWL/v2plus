@@ -30,6 +30,7 @@
     <string name="menu_item_edit_short">Edit</string>
     <string name="menu_item_del_config">Delete config</string>
     <string name="menu_item_import_config_qrcode">Import from QRcode</string>
+    <string name="menu_item_import_sub_qrcode">Import subscription from QR</string>
     <string name="menu_item_import_config_clipboard">Import from Clipboard</string>
     <string name="menu_item_import_config_local">Import from locally</string>
     <string name="menu_item_import_config_policy_group">Add [Policy group]</string>
@@ -452,6 +453,8 @@
     <string name="connection_test_testing_count">Testing %d configs…</string>
     <string name="connection_test_available">Success: Connection took %dms</string>
     <string name="connection_test_error">Fail to detect internet connection: %s</string>
+    <string name="title_select_server_after_subscription">No profile to connect. Update the subscription or pick a server from the list.</string>
+    <string name="connection_test_requires_vpn">Turn on VPN, then run the connection test again.</string>
     <string name="connection_test_fail">Internet Unavailable</string>
     <string name="connection_test_error_status_code">Error code: #%d</string>
     <string name="connection_connected">Connected, tap to check connection</string>

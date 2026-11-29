@@ -80,6 +80,36 @@ class SubSettingActivity : BaseActivity() {
             true
         }
 
+        R.id.import_sub_qrcode -> {
+            launchQRCodeScanner { scanResult ->
+                if (scanResult.isNullOrBlank()) return@launchQRCodeScanner
+                showLoading()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val (count, countSub) = AngConfigManager.importBatchConfig(
+                        this@SubSettingActivity,
+                        scanResult,
+                        "",
+                        true,
+                    )
+                    launch(Dispatchers.Main) {
+                        hideLoading()
+                        when {
+                            countSub > 0 -> {
+                                toast(getString(R.string.subscription_added_successfully))
+                                refreshData()
+                            }
+                            count > 0 -> {
+                                toast(getString(R.string.title_import_config_count, count))
+                                refreshData()
+                            }
+                            else -> toast(R.string.failed_to_add_subscription)
+                        }
+                    }
+                }
+            }
+            true
+        }
+
         R.id.sub_update -> {
             showLoading()
 

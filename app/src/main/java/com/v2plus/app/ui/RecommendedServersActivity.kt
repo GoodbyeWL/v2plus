@@ -5,16 +5,18 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.v2plus.app.AppConfig
 import com.v2plus.app.R
 import com.v2plus.app.databinding.ActivityRecommendedServersBinding
 import com.v2plus.app.databinding.ItemRecommendedServerBinding
 import com.v2plus.app.handler.AngConfigManager
 import com.v2plus.app.handler.CustomizationManager
 import com.v2plus.app.extension.toast
-import com.v2plus.app.util.MessageUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RecommendedServersActivity : BaseActivity() {
     private val binding by lazy { ActivityRecommendedServersBinding.inflate(layoutInflater) }
@@ -96,35 +98,31 @@ class RecommendedServersActivity : BaseActivity() {
     }
 
     private fun addSubscription(url: String, name: String) {
-        try {
-            val (count, countSub) = AngConfigManager.importBatchConfig(this, url, "", true)
-            
-            // Always send message to update UI when something is added
-            if (countSub > 0 || count > 0) {
-                // Send message to update server list
-                MessageUtil.sendMsg2UI(this, AppConfig.MSG_RELOAD_SERVER_LIST, "")
-                
-                // Try to update the subscription immediately
-                if (countSub > 0) {
-                    val subscriptions = com.v2plus.app.handler.MmkvManager.decodeSubscriptions()
-                    val addedSubscription = subscriptions.find { it.subscription.url == url }
-                    if (addedSubscription != null) {
-                        // Fire and forget - subscription will update via WorkManager
-                        try {
-                            AngConfigManager.updateConfigViaSub(addedSubscription)
-                        } catch (_: Exception) {
-                            // Ignore errors, WorkManager will retry
+        showLoading()
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val (count, countSub) = AngConfigManager.importBatchConfig(this@RecommendedServersActivity, url, "", true)
+                val hasServer = com.v2plus.app.handler.MmkvManager.ensureValidSelectedServer()
+                withContext(Dispatchers.Main) {
+                    hideLoading()
+                    when {
+                        countSub > 0 || count > 0 -> {
+                            if (hasServer) {
+                                toast(getString(R.string.subscription_added_successfully))
+                            } else {
+                                toast(R.string.title_select_server_after_subscription)
+                            }
+                            finish()
                         }
+                        else -> toast(getString(R.string.failed_to_add_subscription))
                     }
                 }
-                
-                toast(getString(R.string.subscription_added_successfully))
-                finish()
-            } else {
-                toast(getString(R.string.failed_to_add_subscription))
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    hideLoading()
+                    toast(getString(R.string.failed_to_add_subscription))
+                }
             }
-        } catch (e: Exception) {
-            toast(getString(R.string.failed_to_add_subscription))
         }
     }
 

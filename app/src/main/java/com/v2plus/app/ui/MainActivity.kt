@@ -278,13 +278,13 @@ class MainActivity : HelperBaseActivity() {
             setTestState(getString(R.string.connection_test_testing))
             mainViewModel.testCurrentServerRealPing()
         } else {
-            // service not running: keep existing no-op (could show a message if desired)
+            toast(R.string.connection_test_requires_vpn)
         }
     }
 
     private fun startV2Ray() {
-        if (MmkvManager.getSelectServer().isNullOrEmpty()) {
-            toast(R.string.title_file_chooser)
+        if (!MmkvManager.ensureValidSelectedServer()) {
+            toast(R.string.title_select_server_after_subscription)
             return
         }
         V2RayServiceManager.startVService(this)
@@ -296,7 +296,7 @@ class MainActivity : HelperBaseActivity() {
         }
         lifecycleScope.launch {
             val deadline = System.currentTimeMillis() + 4000L
-            while (V2RayServiceManager.isRunning() && System.currentTimeMillis() < deadline) {
+            while (mainViewModel.isRunning.value == true && System.currentTimeMillis() < deadline) {
                 delay(50)
             }
             delay(200)
@@ -598,7 +598,10 @@ class MainActivity : HelperBaseActivity() {
                             mainViewModel.reloadServerList()
                         }
 
-                        countSub > 0 -> setupGroupTab()
+                        countSub > 0 -> {
+                            mainViewModel.reloadServerList()
+                            setupGroupTab()
+                        }
                         else -> toastError(R.string.toast_failure)
                     }
                     hideLoading()

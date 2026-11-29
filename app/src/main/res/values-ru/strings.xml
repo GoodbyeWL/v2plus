@@ -30,6 +30,9 @@
     <string name="menu_item_edit_short">Изменить</string>
     <string name="menu_item_del_config">Удалить профиль</string>
     <string name="menu_item_import_config_qrcode">Импорт из QR-кода</string>
+    <string name="menu_item_import_sub_qrcode">Добавить подписку по QR</string>
+    <string name="title_select_server_after_subscription">Нет профиля для подключения. Обновите подписку или выберите сервер в списке.</string>
+    <string name="connection_test_requires_vpn">Включите VPN, затем повторите проверку соединения.</string>
     <string name="menu_item_import_config_clipboard">Импорт из буфера обмена</string>
     <string name="menu_item_import_config_local">Импорт из файла</string>
     <string name="menu_item_import_config_policy_group">Добавить группу</string>

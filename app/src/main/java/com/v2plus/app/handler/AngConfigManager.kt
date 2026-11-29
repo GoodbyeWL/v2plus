@@ -189,6 +189,10 @@ object AngConfigManager {
             MessageUtil.sendMsg2UI(context, AppConfig.MSG_RELOAD_SERVER_LIST, "")
         }
 
+        if (count > 0 || countSub > 0) {
+            MmkvManager.ensureValidSelectedServer()
+        }
+
         return count to countSub
     }
 
@@ -286,7 +290,7 @@ object AngConfigManager {
 
         // Read serverList once
         val serverList = MmkvManager.decodeServerList(subid)
-        var needSetSelected = MmkvManager.getSelectServer().isNullOrBlank()
+        var needSetSelected = !MmkvManager.hasValidSelectedServer()
 
         configs.forEach { config ->
             val key = Utils.getUuid()
@@ -637,6 +641,7 @@ object AngConfigManager {
             if (count > 0) {
                 it.subscription.lastUpdated = System.currentTimeMillis()
                 MmkvManager.encodeSubscription(it.guid, it.subscription)
+                MmkvManager.ensureValidSelectedServer()
                 Log.i(AppConfig.TAG, "Subscription updated: ${it.subscription.remarks}, $count configs")
                 return SubscriptionUpdateResult(
                     configCount = count,

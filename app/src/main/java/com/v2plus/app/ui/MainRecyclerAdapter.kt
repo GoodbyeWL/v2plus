@@ -19,7 +19,6 @@ import com.v2plus.app.extension.nullIfBlank
 import com.v2plus.app.handler.AngConfigManager
 import com.v2plus.app.handler.CustomizationManager
 import com.v2plus.app.handler.MmkvManager
-import com.v2plus.app.handler.V2RayServiceManager
 import com.v2plus.app.helper.ItemTouchHelperAdapter
 import com.v2plus.app.helper.ItemTouchHelperViewHolder
 import com.v2plus.app.viewmodel.MainViewModel
@@ -129,7 +128,7 @@ class MainRecyclerAdapter(
             holder.itemMainBinding.tvType.setTextColor(CustomizationManager.getAccentOpaque())
 
             val isSelected = guid == MmkvManager.getSelectServer()
-            val isSelectedAndRunning = isSelected && V2RayServiceManager.isRunning()
+            val isSelectedAndRunning = isSelected && mainViewModel.isRunning.value == true
             when {
                 isSelectedAndRunning -> holder.itemMainBinding.infoContainer.background = CustomizationManager.createServerPanelActiveDrawable()
                 isSelected -> holder.itemMainBinding.infoContainer.background = CustomizationManager.createServerPanelSelectedDrawable()
