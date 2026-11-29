@@ -110,6 +110,16 @@ class QSTileService : TileService() {
                 AppConfig.MSG_STATE_STOP_SUCCESS -> {
                     context?.setState(Tile.STATE_INACTIVE)
                 }
+
+                AppConfig.MSG_FAILOVER_SUCCESS -> {
+                    context?.setState(Tile.STATE_ACTIVE)
+                }
+
+                AppConfig.MSG_CORE_HANDOVER_FAILED -> {
+                    context?.setState(
+                        if (V2RayServiceManager.isRunning()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE,
+                    )
+                }
             }
         }
     }

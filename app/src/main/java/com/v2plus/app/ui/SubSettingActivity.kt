@@ -99,6 +99,10 @@ class SubSettingActivity : BaseActivity() {
                                 toast(message)
                                 refreshData()
                             }
+                            importResult.loadedProfileCount > 0 || importResult.subscriptionCount > 0 -> {
+                                toast(R.string.import_subscription_success)
+                                refreshData()
+                            }
                             else -> toast(R.string.failed_to_add_subscription)
                         }
                     }

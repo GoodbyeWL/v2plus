@@ -28,6 +28,7 @@ import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsManager
 import com.v2plus.app.handler.SpeedtestManager
 import com.v2plus.app.handler.V2RayNativeManager
+import com.v2plus.app.handler.V2RayServiceManager
 import com.v2plus.app.handler.V2rayConfigManager
 import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
@@ -69,7 +70,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * the UI stays disconnected — same as v2rayNG [startListenBroadcast].
      */
     fun queryRunningState() {
-        isRunning.value = false
+        isRunning.value = V2RayServiceManager.isRunning()
         MessageUtil.sendMsg2Service(getApplication(), AppConfig.MSG_REGISTER_CLIENT, "")
     }
 
@@ -291,22 +292,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
-            var time = V2RayNativeManager.measureOutboundDelay(
+            val app = getApplication<AngApplication>()
+            var (time, error) = V2RayNativeManager.measureOutboundDelayDetailed(
+                app,
                 configResult.content,
                 SettingsManager.getDelayTestUrl(),
             )
             if (time < 0) {
-                time = V2RayNativeManager.measureOutboundDelay(
+                val fallback = V2RayNativeManager.measureOutboundDelayDetailed(
+                    app,
                     configResult.content,
                     SettingsManager.getDelayTestUrl(true),
                 )
+                time = fallback.first
+                if (error.isNullOrBlank()) {
+                    error = fallback.second
+                }
             }
             withContext(Dispatchers.Main) {
                 updateTestResultAction.value = if (time >= 0) {
-                    getApplication<AngApplication>().getString(R.string.connection_test_available, time) +
-                        "\n" + getApplication<AngApplication>().getString(R.string.connection_test_offline_hint)
+                    app.getString(R.string.connection_test_available, time) +
+                        "\n" + app.getString(R.string.connection_test_offline_hint)
                 } else {
-                    getApplication<AngApplication>().getString(R.string.connection_test_fail)
+                    val reason = error?.takeIf { it.isNotBlank() }
+                        ?: app.getString(R.string.connection_test_fail)
+                    app.getString(R.string.connection_test_error, reason)
                 }
             }
         }

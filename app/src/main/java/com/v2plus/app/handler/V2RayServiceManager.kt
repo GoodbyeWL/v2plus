@@ -29,6 +29,9 @@ import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
@@ -48,6 +51,12 @@ object V2RayServiceManager {
 
     @Volatile
     private var isReloading = false
+
+    private var coreHeartbeatJob: Job? = null
+
+    private companion object {
+        const val CORE_HEARTBEAT_INTERVAL_MS = 30_000L
+    }
 
     private fun isCoreDaemonProcess(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -208,14 +217,22 @@ object V2RayServiceManager {
         val guid = MmkvManager.getSelectServer()
         if (guid == null) {
             Log.e(AppConfig.TAG, "StartCore-Manager: No server selected")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "No server selected")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_no_server),
+            )
             return false
         }
 
         val config = MmkvManager.decodeServerConfig(guid)
         if (config == null) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Failed to decode server config")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to decode server config")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_decode_config),
+            )
             return false
         }
 
@@ -223,7 +240,11 @@ object V2RayServiceManager {
         val result = V2rayConfigManager.getV2rayConfig(service, guid)
         if (!result.status) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Failed to get V2Ray config")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to get V2Ray config")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_build_config),
+            )
             return false
         }
 
@@ -251,7 +272,11 @@ object V2RayServiceManager {
             coreController.startLoop(result.content, tunFd)
         } catch (e: Exception) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Failed to start core loop", e)
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Failed to start core loop: ${e.message}")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_core_loop, e.message ?: "?"),
+            )
             NotificationManager.cancelNotification()
             clearLocalProxySessionMmkv()
             mirrorCoreRunning(false)
@@ -276,7 +301,11 @@ object V2RayServiceManager {
         
         if (!coreStarted) {
             Log.e(AppConfig.TAG, "StartCore-Manager: Core failed to start within timeout")
-            MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "Core failed to start within timeout")
+            MessageUtil.sendMsg2UI(
+                service,
+                AppConfig.MSG_STATE_START_FAILURE,
+                service.getString(R.string.start_failure_core_timeout),
+            )
             NotificationManager.cancelNotification()
             clearLocalProxySessionMmkv()
             mirrorCoreRunning(false)
@@ -286,6 +315,7 @@ object V2RayServiceManager {
         mirrorCoreRunning(true)
         currentVpnInterface = vpnInterface
         startNetworkMonitor(service)
+        startCoreHeartbeat()
 
         try {
             MessageUtil.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
@@ -350,6 +380,7 @@ object V2RayServiceManager {
         }
 
         stopNetworkMonitor()
+        stopCoreHeartbeat()
 
         val uiContext = service ?: try {
             AngApplication.application
@@ -430,7 +461,7 @@ object V2RayServiceManager {
                 time = coreController.measureDelay(SettingsManager.getDelayTestUrl())
             } catch (e: Exception) {
                 Log.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                errorStr = CoreErrorFormatter.formatDelayTestError(e)
+                errorStr = CoreErrorFormatter.formatDelayTestError(service, e)
             }
             if (time == -1L) {
                 try {
@@ -438,7 +469,7 @@ object V2RayServiceManager {
                 } catch (e: Exception) {
                     Log.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
                     if (errorStr.isEmpty()) {
-                        errorStr = CoreErrorFormatter.formatDelayTestError(e)
+                        errorStr = CoreErrorFormatter.formatDelayTestError(service, e)
                     }
                 }
             }
@@ -500,6 +531,23 @@ object V2RayServiceManager {
         networkMonitor?.unregister()
         networkMonitor = null
         currentVpnInterface = null
+    }
+
+    private fun startCoreHeartbeat() {
+        coreHeartbeatJob?.cancel()
+        coreHeartbeatJob = CoroutineScope(Dispatchers.IO).launch {
+            while (isActive) {
+                if (coreController.isRunning) {
+                    MmkvManager.touchVpnCoreHeartbeat()
+                }
+                delay(CORE_HEARTBEAT_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopCoreHeartbeat() {
+        coreHeartbeatJob?.cancel()
+        coreHeartbeatJob = null
     }
 
     /**

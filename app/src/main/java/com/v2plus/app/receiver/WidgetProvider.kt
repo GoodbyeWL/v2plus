@@ -88,6 +88,21 @@ class WidgetProvider : AppWidgetProvider() {
                             false
                         )
                     }
+
+                    AppConfig.MSG_FAILOVER_SUCCESS -> {
+                        updateWidgetBackground(
+                            context, manager, manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java)),
+                            true
+                        )
+                    }
+
+                    AppConfig.MSG_CORE_HANDOVER_FAILED -> {
+                        val running = V2RayServiceManager.isRunning()
+                        updateWidgetBackground(
+                            context, manager, manager.getAppWidgetIds(ComponentName(context, WidgetProvider::class.java)),
+                            running
+                        )
+                    }
                 }
             }
         }
