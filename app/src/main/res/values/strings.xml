@@ -21,6 +21,10 @@
     <string name="toast_services_stop">Stop Services</string>
     <string name="toast_services_success">Start Services Success</string>
     <string name="toast_services_failure">Start Services Failure</string>
+    <string name="toast_services_failure_detail">Start failed: %1$s</string>
+    <string name="toast_core_reload_failed">Could not reload the core after network change. Reconnecting…</string>
+    <string name="toast_auto_reconnect_switched">Switched to another server (auto-reconnect)</string>
+    <string name="toast_auto_reconnect_switched_to">Auto-reconnect: now using %1$s</string>
 
     <!--ServerActivity-->
     <string name="title_server">Config</string>

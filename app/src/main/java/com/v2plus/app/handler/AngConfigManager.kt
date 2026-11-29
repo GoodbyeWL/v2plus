@@ -417,12 +417,9 @@ object AngConfigManager {
                     val jsonArr = jsonEl.asJsonArray
                     Log.i(AppConfig.TAG, "parseCustomConfigServer: JSON array detected, size=${jsonArr.size()}, subid=$subid")
                     if (jsonArr.size() > 0) {
-                        if (!append) {
-                            MmkvManager.removeServerViaSubid(subid)
-                        }
-                        var count = 0
-                        // Process in reverse so that first element ends up at top of list
-                        for (i in (jsonArr.size() - 1) downTo 0) {
+                        data class ParsedEntry(val config: ProfileItem, val raw: String)
+                        val parsed = mutableListOf<ParsedEntry>()
+                        for (i in 0 until jsonArr.size()) {
                             val el = jsonArr[i]
                             if (!el.isJsonObject) continue
                             val srvJson = JsonUtil.toJson(el.asJsonObject)
@@ -445,10 +442,23 @@ object AngConfigManager {
                             }
                             config.subscriptionId = subid
                             config.description = generateDescription(config)
-                            val key = MmkvManager.encodeServerConfig("", config)
-                            MmkvManager.encodeServerRaw(key, safe)
+                            parsed.add(ParsedEntry(config, safe))
+                        }
+                        if (parsed.isEmpty()) {
+                            return 0
+                        }
+                        if (!append) {
+                            MmkvManager.removeServerViaSubid(subid)
+                        }
+                        var count = 0
+                        for (entry in parsed.asReversed()) {
+                            val key = MmkvManager.encodeServerConfig("", entry.config)
+                            MmkvManager.encodeServerRaw(key, entry.raw)
                             count += 1
-                            Log.i(AppConfig.TAG, "parseCustomConfigServer[$i]: saved ${config.configType} '${config.remarks}' key=$key")
+                            Log.i(
+                                AppConfig.TAG,
+                                "parseCustomConfigServer: saved ${entry.config.configType} '${entry.config.remarks}' key=$key",
+                            )
                         }
                         Log.i(AppConfig.TAG, "parseCustomConfigServer: array done, count=$count")
                         return count
@@ -482,7 +492,7 @@ object AngConfigManager {
             return 0
         } else if (server.startsWith("[Interface]") && server.contains("[Peer]")) {
             try {
-                val config = WireguardFmt.parseWireguardConfFile(server) ?: return R.string.toast_incorrect_protocol
+                val config = WireguardFmt.parseWireguardConfFile(server) ?: return 0
                 config.description = generateDescription(config)
                 if (!append) {
                     MmkvManager.removeServerViaSubid(subid)

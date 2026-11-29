@@ -21,6 +21,10 @@
     <string name="toast_services_stop">Остановка служб</string>
     <string name="toast_services_success">Службы успешно запущены</string>
     <string name="toast_services_failure">Сбой при запуске служб</string>
+    <string name="toast_services_failure_detail">Ошибка запуска: %1$s</string>
+    <string name="toast_core_reload_failed">Не удалось перезагрузить ядро после смены сети. Переподключение…</string>
+    <string name="toast_auto_reconnect_switched">Выбран другой сервер (автопереподключение)</string>
+    <string name="toast_auto_reconnect_switched_to">Автопереподключение: сервер %1$s</string>
 
     <!--ServerActivity-->
     <string name="title_server">Профиль</string>

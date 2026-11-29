@@ -106,6 +106,30 @@ object MmkvManager {
     fun isVpnCoreRunning(): Boolean =
         decodeSettingsBool(AppConfig.CACHE_VPN_CORE_RUNNING, false)
 
+    fun touchVpnCoreHeartbeat() {
+        encodeSettings(AppConfig.CACHE_VPN_CORE_HEARTBEAT_MS, System.currentTimeMillis())
+    }
+
+    fun isVpnCoreHeartbeatStale(maxAgeMs: Long = 120_000L): Boolean {
+        if (!isVpnCoreRunning()) return false
+        val last = decodeSettingsString(AppConfig.CACHE_VPN_CORE_HEARTBEAT_MS)?.toLongOrNull() ?: 0L
+        return last <= 0L || System.currentTimeMillis() - last > maxAgeMs
+    }
+
+    fun setAutoReconnectExpectedShutdown(expected: Boolean) {
+        encodeSettings(AppConfig.CACHE_AUTO_RECONNECT_EXPECTED_SHUTDOWN, expected)
+    }
+
+    fun isAutoReconnectExpectedShutdown(): Boolean =
+        decodeSettingsBool(AppConfig.CACHE_AUTO_RECONNECT_EXPECTED_SHUTDOWN, false)
+
+    fun setAutoReconnectUserStopped(stopped: Boolean) {
+        encodeSettings(AppConfig.CACHE_AUTO_RECONNECT_USER_STOPPED, stopped)
+    }
+
+    fun isAutoReconnectUserStopped(): Boolean =
+        decodeSettingsBool(AppConfig.CACHE_AUTO_RECONNECT_USER_STOPPED, false)
+
     /**
      * Encodes the server list for a given subscription.
      * Saves to the subscription's serverList (including default subscription for ungrouped servers).

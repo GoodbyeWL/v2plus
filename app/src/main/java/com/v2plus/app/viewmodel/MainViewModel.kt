@@ -588,7 +588,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 AppConfig.MSG_STATE_START_FAILURE -> {
-                    getApplication<AngApplication>().toastError(R.string.toast_services_failure)
+                    val app = getApplication<AngApplication>()
+                    val detail = intent.getStringExtra("content").orEmpty().trim()
+                    if (detail.isEmpty()) {
+                        app.toastError(R.string.toast_services_failure)
+                    } else {
+                        app.toastError(app.getString(R.string.toast_services_failure_detail, detail))
+                    }
                     isRunning.value = false
                 }
 
@@ -650,6 +656,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     fullReloadServerList()
                 }
 
+                AppConfig.MSG_FAILOVER_SUCCESS -> {
+                    val name = intent.getStringExtra("content").orEmpty().trim()
+                    val app = getApplication<AngApplication>()
+                    app.toastSuccess(
+                        if (name.isEmpty()) {
+                            app.getString(R.string.toast_auto_reconnect_switched)
+                        } else {
+                            app.getString(R.string.toast_auto_reconnect_switched_to, name)
+                        },
+                    )
+                    fullReloadServerList()
+                    isRunning.value = true
+                }
+
+                AppConfig.MSG_CORE_HANDOVER_FAILED -> {
+                    getApplication<AngApplication>().toastError(R.string.toast_core_reload_failed)
+                }
 
             }
         }

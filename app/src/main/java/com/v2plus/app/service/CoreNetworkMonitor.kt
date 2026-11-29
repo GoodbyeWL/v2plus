@@ -21,6 +21,7 @@ class CoreNetworkMonitor(
     private val connectivity: ConnectivityManager,
     private val onUnderlyingNetworksChanged: (Array<Network>?) -> Unit,
     private val onHandover: () -> Unit,
+    private val onUpstreamLost: () -> Unit = {},
 ) {
     private companion object {
         const val HANDOVER_DEBOUNCE_MS = 1000L
@@ -52,7 +53,14 @@ class CoreNetworkMonitor(
         }
 
         override fun onLost(network: Network) {
-            onUnderlyingNetworksChanged(null)
+            if (upstream == network) {
+                upstream = null
+                onUnderlyingNetworksChanged(null)
+                scheduleHandover()
+                onUpstreamLost()
+            } else {
+                onUnderlyingNetworksChanged(null)
+            }
         }
     }
 

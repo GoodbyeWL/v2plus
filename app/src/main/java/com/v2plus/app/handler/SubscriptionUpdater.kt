@@ -12,6 +12,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.v2plus.app.AppConfig
 import com.v2plus.app.R
+import com.v2plus.app.dto.SubscriptionUpdateResult
 import com.v2plus.app.util.MessageUtil
 
 object SubscriptionUpdater {
@@ -40,6 +41,7 @@ object SubscriptionUpdater {
             val subs = MmkvManager.decodeSubscriptions().filter { it.subscription.autoUpdate }
 
             var loadedProfiles = 0
+            var aggregate = SubscriptionUpdateResult()
             for (sub in subs) {
                 val subItem = sub.subscription
 
@@ -56,6 +58,7 @@ object SubscriptionUpdater {
                 notificationManager.notify(3, notification.build())
                 Log.i(AppConfig.TAG, "subscription automatic update: ---${subItem.remarks}")
                 val update = AngConfigManager.updateConfigViaSub(sub)
+                aggregate += update
                 loadedProfiles += update.configCount
                 notification.setContentText("Updating ${subItem.remarks}")
             }
@@ -64,7 +67,11 @@ object SubscriptionUpdater {
                 MmkvManager.ensureValidSelectedServer()
                 MessageUtil.sendMsg2UI(applicationContext, AppConfig.MSG_RELOAD_SERVER_LIST, "")
             }
-            return Result.success()
+            return if (aggregate.failureCount > 0 && aggregate.successCount == 0) {
+                Result.retry()
+            } else {
+                Result.success()
+            }
         }
     }
 }

@@ -2,8 +2,6 @@ package com.v2plus.app
 
 import android.content.Context
 import androidx.multidex.MultiDexApplication
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import com.tencent.mmkv.MMKV
 import com.v2plus.app.AppConfig.ANG_PACKAGE
 import com.v2plus.app.handler.SettingsManager
@@ -24,10 +22,6 @@ class AngApplication : MultiDexApplication() {
         application = this
     }
 
-    private val workManagerConfiguration: Configuration = Configuration.Builder()
-        .setDefaultProcessName("${ANG_PACKAGE}:bg")
-        .build()
-
     /**
      * Initializes the application.
      */
@@ -35,9 +29,6 @@ class AngApplication : MultiDexApplication() {
         super.onCreate()
 
         MMKV.initialize(this)
-
-        // Initialize WorkManager with the custom configuration
-        WorkManager.initialize(this, workManagerConfiguration)
 
         // Ensure critical preference defaults are present in MMKV early
         SettingsManager.initApp(this)

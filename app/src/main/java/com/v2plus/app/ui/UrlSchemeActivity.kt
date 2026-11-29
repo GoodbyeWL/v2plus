@@ -81,10 +81,12 @@ class UrlSchemeActivity : BaseActivity() {
             lifecycleScope.launch(Dispatchers.IO) {
                 val importResult = AngConfigManager.importBatchConfig(this@UrlSchemeActivity, decodedUrl, "", false)
                 withContext(Dispatchers.Main) {
-                    if (importResult.loadedProfileCount > 0 || importResult.subscriptionCount > 0) {
-                        toast(R.string.import_subscription_success)
-                    } else {
-                        toast(R.string.import_subscription_failure)
+                    val detail = AngConfigManager.describeImportResult(this@UrlSchemeActivity, importResult)
+                    when {
+                        detail != null -> toast(detail)
+                        importResult.loadedProfileCount > 0 || importResult.subscriptionCount > 0 ->
+                            toast(R.string.import_subscription_success)
+                        else -> toastError(R.string.import_subscription_failure)
                     }
                 }
             }
