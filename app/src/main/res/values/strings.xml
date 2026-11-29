@@ -381,6 +381,8 @@
 
     <!-- Auto-Reconnect -->
     <string name="title_pref_auto_reconnect">Auto-reconnect</string>
+    <string name="title_pref_core_reload_on_handover">Reload core on network handover</string>
+    <string name="summary_pref_core_reload_on_handover">Rebuild Xray when switching Wi‑Fi or mobile data while VPN is connected (fixes stale routes).</string>
     <string name="summary_pref_auto_reconnect">Retry the current server and then try other servers if connection drops</string>
     <string name="title_service_restart">Service restart</string>
     <string name="title_del_all_config">Delete config</string>

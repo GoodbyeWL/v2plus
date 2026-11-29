@@ -101,15 +101,16 @@ class RecommendedServersActivity : BaseActivity() {
         showLoading()
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val (count, countSub) = AngConfigManager.importBatchConfig(this@RecommendedServersActivity, url, "", true)
+                val importResult = AngConfigManager.importBatchConfig(this@RecommendedServersActivity, url, "", true)
                 val hasServer = com.v2plus.app.handler.MmkvManager.ensureValidSelectedServer()
                 withContext(Dispatchers.Main) {
                     hideLoading()
                     when {
-                        countSub > 0 || count > 0 -> {
-                            if (hasServer) {
-                                toast(getString(R.string.subscription_added_successfully))
-                            } else {
+                        importResult.subscriptionCount > 0 || importResult.configCount > 0 -> {
+                            val message = AngConfigManager.describeImportResult(this@RecommendedServersActivity, importResult)
+                            if (message != null) {
+                                toast(message)
+                            } else if (!hasServer) {
                                 toast(R.string.title_select_server_after_subscription)
                             }
                             finish()

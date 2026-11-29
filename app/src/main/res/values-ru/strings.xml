@@ -382,6 +382,10 @@
 
     <!-- Auto-Reconnect -->
     <string name="title_pref_auto_reconnect">Автопереподключение</string>
+    <string name="title_pref_core_reload_on_handover">Перезагрузка ядра при смене сети</string>
+    <string name="summary_pref_core_reload_on_handover">Пересобирать конфиг Xray при переключении Wi‑Fi и мобильной сети во время VPN (устойчивее маршруты).</string>
+    <string name="title_pref_core_reload_on_handover">Перезагрузка ядра при смене сети</string>
+    <string name="summary_pref_core_reload_on_handover">Пересобирать конфиг Xray при переключении Wi‑Fi и мобильной сети во время VPN (устойчивее маршруты).</string>
     <string name="summary_pref_auto_reconnect">Повторить подключение к текущему серверу, затем попробовать другие при обрыве соединения</string>
     <string name="title_service_restart">Перезапустить сервис</string>
     <string name="title_del_all_config">Удалить все профили</string>

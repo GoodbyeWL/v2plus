@@ -450,6 +450,9 @@ object SettingsManager {
     fun isKillSwitchEnabled(): Boolean =
         MmkvManager.decodeSettingsBool(AppConfig.PREF_KILL_SWITCH, true)
 
+    fun isCoreReloadOnHandover(): Boolean =
+        MmkvManager.decodeSettingsBool(AppConfig.PREF_CORE_RELOAD_ON_HANDOVER, true)
+
     /**
      * Ensure default settings are present in MMKV.
      */

@@ -79,9 +79,9 @@ class UrlSchemeActivity : BaseActivity() {
             }
             Log.i(AppConfig.TAG, decodedUrl)
             lifecycleScope.launch(Dispatchers.IO) {
-                val (count, countSub) = AngConfigManager.importBatchConfig(this@UrlSchemeActivity, decodedUrl, "", false)
+                val importResult = AngConfigManager.importBatchConfig(this@UrlSchemeActivity, decodedUrl, "", false)
                 withContext(Dispatchers.Main) {
-                    if (count + countSub > 0) {
+                    if (importResult.loadedProfileCount > 0 || importResult.subscriptionCount > 0) {
                         toast(R.string.import_subscription_success)
                     } else {
                         toast(R.string.import_subscription_failure)

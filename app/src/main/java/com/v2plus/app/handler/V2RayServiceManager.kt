@@ -500,6 +500,7 @@ object V2RayServiceManager {
      * Rebuilds Xray config in place when the physical network changes (e.g. LTE → Wi‑Fi).
      */
     private fun reloadCore() {
+        if (!SettingsManager.isCoreReloadOnHandover()) return
         if (isReloading) return
         val service = getService() ?: return
         if (!coreController.isRunning) return

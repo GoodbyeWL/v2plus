@@ -12,6 +12,8 @@ import com.v2plus.app.databinding.ActivitySubEditBinding
 import com.v2plus.app.dto.SubscriptionItem
 import com.v2plus.app.extension.toast
 import com.v2plus.app.extension.toastSuccess
+import com.v2plus.app.dto.SubscriptionCache
+import com.v2plus.app.handler.AngConfigManager
 import com.v2plus.app.handler.MmkvManager
 import com.v2plus.app.handler.SettingsChangeManager
 import com.v2plus.app.handler.SettingsManager
@@ -113,10 +115,18 @@ class SubEditActivity : BaseActivity() {
             }
         }
 
-        MmkvManager.encodeSubscription(editSubId, subItem)
-        MessageUtil.sendMsg2UI(this, AppConfig.MSG_RELOAD_SERVER_LIST, "")
-        toastSuccess(R.string.toast_success)
-        finish()
+        val subId = MmkvManager.encodeSubscription(editSubId, subItem)
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (subItem.url.isNotBlank() && subItem.enabled) {
+                AngConfigManager.updateConfigViaSub(SubscriptionCache(subId, subItem))
+                MmkvManager.ensureValidSelectedServer()
+            }
+            MessageUtil.sendMsg2UI(this@SubEditActivity, AppConfig.MSG_RELOAD_SERVER_LIST, "")
+            launch(Dispatchers.Main) {
+                toastSuccess(R.string.toast_success)
+                finish()
+            }
+        }
         return true
     }
 

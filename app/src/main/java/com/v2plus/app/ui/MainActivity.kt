@@ -594,18 +594,15 @@ class MainActivity : HelperBaseActivity() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val (count, countSub) = AngConfigManager.importBatchConfig(this@MainActivity, server, mainViewModel.subscriptionId, true)
+                val importResult = AngConfigManager.importBatchConfig(this@MainActivity, server, mainViewModel.subscriptionId, true)
                 delay(500L)
                 withContext(Dispatchers.Main) {
+                    val message = AngConfigManager.describeImportResult(this@MainActivity, importResult)
                     when {
-                        count > 0 -> {
-                            toast(getString(R.string.title_import_config_count, count))
+                        message != null -> {
+                            toast(message)
                             mainViewModel.reloadServerList()
-                        }
-
-                        countSub > 0 -> {
-                            mainViewModel.reloadServerList()
-                            setupGroupTab()
+                            if (importResult.subscriptionCount > 0) setupGroupTab()
                         }
                         else -> toastError(R.string.toast_failure)
                     }

@@ -96,6 +96,7 @@ object AppConfig {
 
     /** Auto-reconnect: retry current server then failover to another on connection drop. */
     const val PREF_AUTO_RECONNECT = "pref_auto_reconnect"
+    const val PREF_CORE_RELOAD_ON_HANDOVER = "pref_core_reload_on_handover"
 
     /** Cache keys. */
     const val CACHE_SUBSCRIPTION_ID = "cache_subscription_id"
