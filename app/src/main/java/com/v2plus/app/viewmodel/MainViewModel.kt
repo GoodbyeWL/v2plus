@@ -29,6 +29,7 @@ import com.v2plus.app.handler.SettingsManager
 import com.v2plus.app.handler.SpeedtestManager
 import com.v2plus.app.handler.V2RayNativeManager
 import com.v2plus.app.handler.V2RayServiceManager
+import com.v2plus.app.enums.EConfigType
 import com.v2plus.app.handler.V2rayConfigManager
 import com.v2plus.app.util.MessageUtil
 import com.v2plus.app.util.Utils
@@ -279,6 +280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun testSelectedServerRealPingOffline() {
         val guid = MmkvManager.getSelectServer() ?: return
+        val profile = MmkvManager.decodeServerConfig(guid)
         viewModelScope.launch(Dispatchers.IO) {
             V2RayNativeManager.ensureCoreEnv(getApplication())
             val configResult = V2rayConfigManager.getV2rayConfig4Speedtest(getApplication(), guid)
@@ -309,10 +311,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     error = fallback.second
                 }
             }
+            val policyGroupHint =
+                if (profile?.configType == EConfigType.POLICYGROUP) {
+                    "\n" + app.getString(R.string.connection_test_offline_policy_group_hint)
+                } else {
+                    ""
+                }
             withContext(Dispatchers.Main) {
                 updateTestResultAction.value = if (time >= 0) {
                     app.getString(R.string.connection_test_available, time) +
-                        "\n" + app.getString(R.string.connection_test_offline_hint)
+                        "\n" + app.getString(R.string.connection_test_offline_hint) +
+                        policyGroupHint
                 } else {
                     val reason = error?.takeIf { it.isNotBlank() }
                         ?: app.getString(R.string.connection_test_fail)

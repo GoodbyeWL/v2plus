@@ -7,11 +7,16 @@ import com.v2plus.app.AppConfig.ANG_PACKAGE
 import com.v2plus.app.handler.SettingsManager
 import com.v2plus.app.handler.V2RayNativeManager
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AngApplication : MultiDexApplication() {
     companion object {
         lateinit var application: AngApplication
     }
+
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
      * Attaches the base context to the application.

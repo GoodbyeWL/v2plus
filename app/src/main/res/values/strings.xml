@@ -474,6 +474,7 @@
     <string name="title_select_server_after_subscription">No profile to connect. Update the subscription or pick a server from the list.</string>
     <string name="connection_test_requires_vpn">Turn on VPN, then run the connection test again.</string>
     <string name="connection_test_offline_hint">Offline test (no VPN). Latency does not reflect a full tunnel.</string>
+    <string name="connection_test_offline_policy_group_hint">Policy groups: offline probe uses the first member, not the full balancer rules.</string>
     <string name="connection_test_config_invalid">Invalid profile configuration</string>
     <string name="connection_test_fail">Internet Unavailable</string>
     <string name="connection_test_error_status_code">Error code: #%d</string>

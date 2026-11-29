@@ -38,6 +38,7 @@
     <string name="title_select_server_after_subscription">Нет профиля для подключения. Обновите подписку или выберите сервер в списке.</string>
     <string name="connection_test_requires_vpn">Включите VPN, затем повторите проверку соединения.</string>
     <string name="connection_test_offline_hint">Проверка без VPN; задержка может отличаться от реального туннеля.</string>
+    <string name="connection_test_offline_policy_group_hint">Группы: офлайн-проверка идёт через первый профиль, не через всю политику балансировки.</string>
     <string name="connection_test_config_invalid">Некорректная конфигурация профиля</string>
     <string name="menu_item_import_config_clipboard">Импорт из буфера обмена</string>
     <string name="menu_item_import_config_local">Импорт из файла</string>

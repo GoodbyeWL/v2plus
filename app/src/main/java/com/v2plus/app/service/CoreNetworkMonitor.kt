@@ -30,6 +30,7 @@ class CoreNetworkMonitor(
     private var upstream: Network? = null
     private var handoverJob: Job? = null
     private var registered = false
+    private var handoverPendingAfterReconnect = false
 
     private val request by lazy {
         NetworkRequest.Builder()
@@ -43,8 +44,12 @@ class CoreNetworkMonitor(
             val previous = upstream
             upstream = network
             onUnderlyingNetworksChanged(arrayOf(network))
-            if (previous != null && previous != network) {
-                scheduleHandover()
+            when {
+                previous != null && previous != network -> scheduleHandover()
+                previous == null && handoverPendingAfterReconnect -> {
+                    handoverPendingAfterReconnect = false
+                    scheduleHandover()
+                }
             }
         }
 
@@ -55,8 +60,8 @@ class CoreNetworkMonitor(
         override fun onLost(network: Network) {
             if (upstream == network) {
                 upstream = null
+                handoverPendingAfterReconnect = true
                 onUnderlyingNetworksChanged(null)
-                scheduleHandover()
                 onUpstreamLost()
             } else {
                 onUnderlyingNetworksChanged(null)
@@ -78,6 +83,7 @@ class CoreNetworkMonitor(
         handoverJob?.cancel()
         handoverJob = null
         upstream = null
+        handoverPendingAfterReconnect = false
         if (!registered) return
         registered = false
         try {

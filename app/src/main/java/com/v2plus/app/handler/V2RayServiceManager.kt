@@ -608,15 +608,20 @@ object V2RayServiceManager {
         configJson: String,
         tun: ParcelFileDescriptor?,
     ): Boolean {
-        var tunFd = tun?.fd ?: 0
-        if (SettingsManager.isUsingHevTun()) {
-            tunFd = 0
-        }
-        coreController.startLoop(configJson, tunFd)
-        return if (waitForCoreRunning(10_000L)) {
-            mirrorCoreRunning(true)
-            true
-        } else {
+        return try {
+            var tunFd = tun?.fd ?: 0
+            if (SettingsManager.isUsingHevTun()) {
+                tunFd = 0
+            }
+            coreController.startLoop(configJson, tunFd)
+            if (waitForCoreRunning(10_000L)) {
+                mirrorCoreRunning(true)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "StartCore-Manager: restartCoreLoopAfterReload failed", e)
             false
         }
     }
@@ -628,10 +633,14 @@ object V2RayServiceManager {
         coreWasStopped: Boolean,
     ) {
         if (!coreWasStopped) return
-        val result = V2rayConfigManager.getV2rayConfig(service, guid)
-        if (result.status && restartCoreLoopAfterReload(service, result.content, tun)) {
-            Log.i(AppConfig.TAG, "StartCore-Manager: Core reload recovery succeeded")
-            return
+        try {
+            val result = V2rayConfigManager.getV2rayConfig(service, guid)
+            if (result.status && restartCoreLoopAfterReload(service, result.content, tun)) {
+                Log.i(AppConfig.TAG, "StartCore-Manager: Core reload recovery succeeded")
+                return
+            }
+        } catch (e: Exception) {
+            Log.e(AppConfig.TAG, "StartCore-Manager: Core reload recovery threw", e)
         }
         mirrorCoreRunning(false)
         MessageUtil.sendMsg2UI(service, AppConfig.MSG_CORE_HANDOVER_FAILED, "")
@@ -727,6 +736,10 @@ object V2RayServiceManager {
             // User/reconnect stop: VPN service is already tearing down. Do not call
             // stopService() again — serviceControl now points at the new instance.
             if (AutoReconnectManager.isExpectedShutdown()) {
+                return 0
+            }
+            if (isReloading) {
+                Log.i(AppConfig.TAG, "StartCore-Manager: ignoring core shutdown during handover reload")
                 return 0
             }
             val serviceControl = serviceControl?.get() ?: return -1

@@ -112,7 +112,7 @@ object MmkvManager {
 
     fun isVpnCoreHeartbeatStale(maxAgeMs: Long = 120_000L): Boolean {
         if (!isVpnCoreRunning()) return false
-        val last = decodeSettingsString(AppConfig.CACHE_VPN_CORE_HEARTBEAT_MS)?.toLongOrNull() ?: 0L
+        val last = decodeSettingsLong(AppConfig.CACHE_VPN_CORE_HEARTBEAT_MS, 0L)
         return last <= 0L || System.currentTimeMillis() - last > maxAgeMs
     }
 
@@ -293,6 +293,28 @@ object MmkvManager {
         }
 
         serverList.clear()
+        encodeServerList(serverList, subId)
+    }
+
+    /**
+     * Removes subscription feed profiles but keeps [ProfileItem.userAdded] entries.
+     */
+    fun removeFeedServersViaSubid(subscriptionId: String?) {
+        val subId = getSubscriptionId(subscriptionId)
+        val serverList = decodeServerList(subId).toMutableList()
+        val iterator = serverList.iterator()
+        while (iterator.hasNext()) {
+            val guid = iterator.next()
+            if (decodeServerConfig(guid)?.userAdded == true) {
+                continue
+            }
+            if (getSelectServer() == guid) {
+                mainStorage.remove(KEY_SELECTED_SERVER)
+            }
+            profileFullStorage.remove(guid)
+            serverAffStorage.remove(guid)
+            iterator.remove()
+        }
         encodeServerList(serverList, subId)
     }
 

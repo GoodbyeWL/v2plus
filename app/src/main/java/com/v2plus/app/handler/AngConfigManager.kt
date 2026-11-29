@@ -287,7 +287,7 @@ object AngConfigManager {
             // Batch save all parsed configs (only one serverList read/write)
             if (configs.isNotEmpty()) {
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeFeedServersViaSubid(subid)
                 }
                 val keyToProfile = batchSaveConfigs(configs, subid)
                 val matchKey = findMatchedProfileKey(keyToProfile, removedSelected)
@@ -448,7 +448,7 @@ object AngConfigManager {
                             return 0
                         }
                         if (!append) {
-                            MmkvManager.removeServerViaSubid(subid)
+                            MmkvManager.removeFeedServersViaSubid(subid)
                         }
                         var count = 0
                         for (entry in parsed.asReversed()) {
@@ -481,7 +481,7 @@ object AngConfigManager {
                 config.subscriptionId = subid
                 config.description = generateDescription(config)
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeFeedServersViaSubid(subid)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, safe)
@@ -495,7 +495,7 @@ object AngConfigManager {
                 val config = WireguardFmt.parseWireguardConfFile(server) ?: return 0
                 config.description = generateDescription(config)
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeFeedServersViaSubid(subid)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, server)
@@ -822,8 +822,9 @@ object AngConfigManager {
         }
         val uri = URI(Utils.fixIllegalUrl(url))
         val subItem = SubscriptionItem()
-        subItem.autoUpdate = true
-        
+        subItem.allowInsecureUrl = false
+        subItem.autoUpdate = Utils.isValidSubUrl(url)
+
         // Try to get name from fragment first
         if (!uri.fragment.isNullOrBlank()) {
             subItem.remarks = uri.fragment!!
